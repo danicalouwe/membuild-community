@@ -1,11 +1,13 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { showToast } from '../lib/toast.js'
 import { askConfirm } from '../lib/confirm.js'
 import { api } from '../api.js'
 import { startAttachment } from '../lib/attachments.js'
 import { cfg } from '../config.js'
 import Avatar from './Avatar.vue'
+import CameraRecorder from './CameraRecorder.vue'
+import { canRecord } from '../lib/camera.js'
 import Icon from './Icon.vue'
 import { t } from '../lib/i18n.js'
 import { useDialog } from '../lib/useDialog.js'
@@ -34,6 +36,10 @@ watch(
   (why) => why && phone.matches && showToast(why),
 )
 const sharing = ref(false)
+// Record a video: the same camera as stories (canvas: Story camera, 3 of 3).
+const recordable = canRecord()
+const camera = ref(false)
+const recorded = ref(false)
 
 // A YouTube Short: the link, what YouTube says about it, and the media row it makes.
 const link = ref('')
@@ -41,7 +47,7 @@ const found = ref(null) // media with .embed
 const looking = ref(false)
 const linkError = ref('')
 
-function pick(file) {
+function pick(file, { tall = false } = {}) {
   if (!file) return
   if (!file.type.startsWith('video/')) {
     error.value = t.__('Choose a video file.', 'membuild-community')
@@ -49,8 +55,9 @@ function pick(file) {
   }
   error.value = ''
   item.value?.cancel()
-  const mine = startAttachment(file)
+  const mine = startAttachment(file, { tall })
   item.value = mine
+  recorded.value = false
   seconds.value = 0
   mode.value = 'upload'
   // Its length, for "0:42 long".
@@ -58,7 +65,8 @@ function pick(file) {
   probe.preload = 'metadata'
   probe.onloadedmetadata = () => {
     if (item.value !== mine) return // another video was picked meanwhile: only the latest one's length counts
-    seconds.value = probe.duration || 0
+    // A browser's own recording can say its length is endless until it's re-saved: then it's unknown here.
+    seconds.value = Number.isFinite(probe.duration) ? probe.duration : 0
     // New reel says "Up to 60 seconds" (#93): a longer video is refused here, with its length.
     if (seconds.value > cfg.limits.reelSeconds + 0.5) {
       const long = length.value
@@ -70,6 +78,16 @@ function pick(file) {
     }
   }
   probe.src = mine.previewUrl
+}
+function recordedVideo(file, opts) {
+  camera.value = false
+  pick(file, opts)
+  recorded.value = true
+  nextTick(() => document.getElementById('reel-caption')?.focus({ preventScroll: true })) // the camera's opener is gone now
+}
+function chooseInstead() {
+  camera.value = false
+  fileInput.value.click()
 }
 function picked(e) {
   pick(e.target.files[0])
@@ -178,6 +196,7 @@ onMounted(() => props.file && pick(props.file))
               <strong>{{ t.__('Add a video', 'membuild-community') }}</strong>
               <small>{{ t.__('Up to 60 seconds · or drag it here', 'membuild-community') }}</small>
               <button type="button" class="btn-share" @click="fileInput.click()">{{ t.__('Choose a video', 'membuild-community') }}</button>
+              <button v-if="recordable" type="button" class="btn-record" @click="camera = true"><Icon name="video" :size="18" /> {{ t.__('Record a video', 'membuild-community') }}</button>
             </div>
             <button type="button" class="text-link" @click="useLink"><Icon name="link" :size="18" /> {{ t.__('Or share a YouTube Short', 'membuild-community') }}</button>
             <p class="stays"><Icon name="film" :size="18" /> {{ t.__('A short video for the community, up to 60 seconds. Tall videos look best.', 'membuild-community') }}</p>
@@ -187,13 +206,14 @@ onMounted(() => props.file && pick(props.file))
             <label class="label" for="reel-caption">{{ t.__('Caption', 'membuild-community') }}</label>
             <textarea id="reel-caption" v-model="caption" rows="4" maxlength="2200" :placeholder="t.__('Write a caption…', 'membuild-community')" />
             <div v-if="item.status === 'working'" class="upload">
-              <span><strong>{{ t.__('Uploading your video…', 'membuild-community') }}</strong><b>{{ Math.round(item.progress * 100) }}%</b></span>
+              <span><strong>{{ item.preparing ? t.__('Preparing…', 'membuild-community') : t.__('Uploading your video…', 'membuild-community') }}</strong><b>{{ Math.round(item.progress * 100) }}%</b></span>
               <i><i :style="{ transform: `scaleX(${item.progress})` }" /></i>
             </div>
             <p v-else-if="item.status === 'done'" class="ready"><Icon name="check" :size="18" /> {{ t.__('Your video is uploaded.', 'membuild-community') }}</p>
             <p v-else class="error">{{ item.error }}</p>
             <small v-if="seconds" class="note">{{ item.status === 'working' ? t.sprintf(/* translators: %s: video length, e.g. 0:42 */ t.__('%s long · you can write your caption while it uploads.', 'membuild-community'), length) : t.sprintf(/* translators: %s: video length, e.g. 0:42 */ t.__('%s long', 'membuild-community'), length) }}</small>
-            <button type="button" class="btn-grey" @click="fileInput.click()"><Icon name="film" :size="18" /> {{ t.__('Choose a different video', 'membuild-community') }}</button>
+            <button v-if="recorded" type="button" class="btn-grey" @click="camera = true"><Icon name="video" :size="18" /> {{ t.__('Record again', 'membuild-community') }}</button>
+            <button v-else type="button" class="btn-grey" @click="fileInput.click()"><Icon name="film" :size="18" /> {{ t.__('Choose a different video', 'membuild-community') }}</button>
           </template>
 
           <template v-else>
@@ -232,6 +252,8 @@ onMounted(() => props.file && pick(props.file))
             </div>
           </div>
         </section>
+
+        <CameraRecorder v-if="camera" @done="recordedVideo" @close="camera = false" @pick="chooseInstead" />
       </section>
 
       <input ref="fileInput" class="sr-only" type="file" tabindex="-1" aria-hidden="true" accept="video/*" @change="picked" />
@@ -304,6 +326,24 @@ onMounted(() => props.file && pick(props.file))
   border-radius: var(--radius);
   background: var(--surface-2);
   text-align: center;
+}
+
+/* Record a video: under Choose a video, white with a grey edge, so Choose a video stays the main button. */
+.btn-record {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .drop.over {
@@ -501,6 +541,7 @@ onMounted(() => props.file && pick(props.file))
 }
 
 .right {
+  position: relative; /* the camera covers it on computers */
   display: grid;
   min-width: 0;
   min-height: 0;

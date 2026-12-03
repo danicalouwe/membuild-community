@@ -391,6 +391,10 @@ const isFirstWait = (l) => {
   padding: 12px 14px 14px;
 }
 
+.mini-body strong {
+  overflow-wrap: anywhere;
+}
+
 .mini-body small {
   font-size: var(--fs-md);
   color: var(--text-2);
@@ -541,6 +545,7 @@ const isFirstWait = (l) => {
 
 .sec header strong {
   flex: 1;
+  overflow-wrap: anywhere;
   font-size: var(--fs-2xl);
 }
 
@@ -796,11 +801,13 @@ button.chip:not(:disabled):hover {
 
 .pop header strong {
   display: block;
+  overflow-wrap: anywhere;
   font-size: var(--fs-3xl);
 }
 
 .pop header small {
   display: block;
+  overflow-wrap: anywhere;
   font-size: var(--fs-base);
   color: var(--text-2);
 }

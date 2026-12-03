@@ -211,7 +211,7 @@ const newPosts = (n) => t.sprintf(/* translators: %d: number of new posts waitin
     <!-- With topics: All plus a pill per topic, and Latest / Popular in a small Sort menu. -->
     <div v-if="topicsShown" class="topic-row">
       <div class="topic-scroll">
-      <div ref="pills" class="topic-pills" :class="{ 'fade-left': pillsLeft, 'fade-right': pillsRight }" role="radiogroup" :aria-label="t.__('Topics', 'membuild-community')" @scroll.passive="pillsEdges">
+      <div ref="pills" class="pill-row topic-pills" :class="{ 'fade-left': pillsLeft, 'fade-right': pillsRight }" role="radiogroup" :aria-label="t.__('Topics', 'membuild-community')" @scroll.passive="pillsEdges">
         <button class="filter-pill" role="radio" :aria-checked="!topic" :class="{ on: !topic }" @click="setTopic(0)">{{ t.__('All', 'membuild-community') }}</button>
         <button v-for="x in topics.items" :key="x.id" class="filter-pill" role="radio" :aria-checked="topic === x.id" :class="{ on: topic === x.id }" @click="setTopic(x.id)"><span class="topic-dot" :style="{ background: x.color }" />{{ x.name }}</button>
       </div>
@@ -261,7 +261,7 @@ const newPosts = (n) => t.sprintf(/* translators: %d: number of new posts waitin
       <p>{{ t.__('New members see the newest post first. A short hello from you, and what they can expect here, makes them feel welcome.', 'membuild-community') }}</p>
       <button type="button" class="btn-main" @click="writeWelcome">{{ t.__('Write a welcome post', 'membuild-community') }}</button>
     </section>
-    <p v-else-if="list.loaded && !list.items.length" class="status">{{ current ? noneIn(current.name) : t.__('No posts yet. Be the first to say hi 👋', 'membuild-community') }}</p>
+    <p v-else-if="list.loaded && !list.items.length && !list.pinned.length" class="status">{{ current ? noneIn(current.name) : t.__('No posts yet. Be the first to say hi 👋', 'membuild-community') }}</p>
     <p v-else-if="list.loaded && !list.hasMore" class="status">{{ t.__("You're all caught up ✨", 'membuild-community') }}</p>
 
     <div ref="sentinel" class="sentinel" aria-hidden="true" />
@@ -552,6 +552,7 @@ const newPosts = (n) => t.sprintf(/* translators: %d: number of new posts waitin
   flex-direction: column;
   gap: 2px;
   padding: 12px 16px;
+  overflow-wrap: anywhere; /* a very long name or description */
 }
 
 .topic-card strong {

@@ -240,6 +240,7 @@ const snippet = (text) => (text.length > 160 ? `${text.slice(0, 160).trim()}…`
 
 .ov-info h1 {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-7xl);
   line-height: 1.2;
 }
@@ -431,6 +432,7 @@ const snippet = (text) => (text.length > 160 ? `${text.slice(0, 160).trim()}…`
 
 .ov-module h3 {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-3xl);
 }
 
@@ -498,6 +500,7 @@ const snippet = (text) => (text.length > 160 ? `${text.slice(0, 160).trim()}…`
 
 .ov-ltext strong {
   display: block;
+  overflow-wrap: anywhere;
   font-size: var(--fs-2xl);
 }
 
@@ -605,6 +608,7 @@ const snippet = (text) => (text.length > 160 ? `${text.slice(0, 160).trim()}…`
 
 .ov-who small {
   display: block;
+  overflow-wrap: anywhere;
   font-size: var(--fs-md);
   color: var(--text-2);
 }

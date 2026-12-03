@@ -4,7 +4,7 @@ Tags: community, social network, courses, membership, gamification
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.24.6
+Stable tag: 1.24.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -268,6 +268,20 @@ The community app is written in Vue and compiled into `assets/build/`. Its full,
 5. Community settings.
 
 == Changelog ==
+
+= 1.24.7 =
+* New: Create story and New reel can record a video with the camera, right in the app. Videos stay sharp (full HD) instead of the 480 × 360 the phone gives websites. Up to 60 seconds, with Switch camera and Record again. On a computer the webcam video is kept tall, like a phone's.
+* New: story videos start with sound when you tap a story, and your sound choice (on or off) is remembered for stories and reels.
+* Fixed: a story or reel video no longer stays stuck at 50% while it's being prepared. Video stories now play on iPhones, a video no longer plays behind the photo before it, and a story's picture in the list is no longer black.
+* Fixed: on phones, filter pills (Classroom, Members, Home's topics) are one row that scrolls sideways with a fade at the end, instead of pushing the page sideways or being cut off.
+* Fixed: a menu with no room below it, like the quiz editor's "What kind of question?", opens upward instead of behind the tab bar. Comment menus at the end of an opened post open upward too.
+* Fixed: when Search can't reach the site, it says "Search didn't work" with Try again, instead of "Nothing matches".
+* Fixed: a link to a post that was deleted, or is in a course or topic you don't have, now says so at the top of the page instead of just opening Home.
+* Fixed: on screens up to 767px wide, New event's Cancel and Publish event stay above the tab bar, and the "See it as a member" button no longer covers them.
+* Fixed: Pin to top and Unpin post on a topic's page and on Home move the post straight away, and an unpinned post no longer disappears until a reload.
+* Fixed: comments: your own new comment or reply no longer shows twice, replying with replies closed shows the earlier ones, Edit comment's Cancel and Save stay in sight, and Enter while typing Japanese or Chinese no longer sends.
+* Fixed: a very long word with no spaces in a course, section, lesson or topic name wraps instead of running off the page.
+* Fixed: the Create story cards and the gold reaction words are easier to read, more small buttons are easier to tap on phones, and the keyboard keeps its place in quizzes and the photo viewer.
 
 = 1.24.6 =
 * Fixed: on sites behind Cloudflare, when something outside the site doesn't answer (the map search, sending an email, a Bunny video upload, adding the two-step log-in plugin from WordPress.org, or MemBuild itself), you now see what went wrong instead of "Something went wrong (error 502)".

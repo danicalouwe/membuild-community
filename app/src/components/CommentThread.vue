@@ -103,7 +103,8 @@ async function load(reset = true) {
     const res = await api.comments(props.post.id, { sort: sort.value, page: reset ? 1 : page.value })
     if (!current()) return
     const fresh = res.items.map(withThread)
-    items.value = reset ? fresh : [...items.value, ...fresh]
+    // A comment written here may come back on a later page: it's already in the list.
+    items.value = reset ? fresh : [...items.value, ...fresh.filter((c) => !items.value.some((x) => x.id === c.id))]
     page.value = res.next_page || page.value
     hasMore.value = !!res.next_page
   } catch (err) {
@@ -142,15 +143,19 @@ async function reveal(id) {
   setTimeout(() => (flash.value = 0), 2500)
 }
 
+async function loadReplies(c) {
+  const res = await api.replies(c.id)
+  // Keep any replies posted in this session: as they are on screen, and ones the server list doesn't have yet.
+  const local = c.replies.filter((r) => !res.items.some((x) => x.id === r.id))
+  c.replies = [...res.items.map((x) => c.replies.find((r) => r.id === x.id) || x), ...local]
+  c.repliesLoaded = true
+}
+
 async function toggleReplies(c) {
   c.showReplies = !c.showReplies
   if (c.showReplies && !c.repliesLoaded) {
     try {
-      const res = await api.replies(c.id)
-      // Keep any replies posted in this session that the server list doesn't have yet.
-      const local = c.replies.filter((r) => r.pending)
-      c.replies = [...res.items, ...local]
-      c.repliesLoaded = true
+      await loadReplies(c)
     } catch (err) {
       c.showReplies = false // collapsed again, so "View replies" can be tried once more
       showToast(err.message)
@@ -214,12 +219,19 @@ async function send() {
       mediaId: pic?.media.id,
     })
     // The temporary comment may be gone (the list was reloaded meanwhile): then the saved one is added.
+    // A list loaded meanwhile may already have the saved one: then only the temporary one goes.
     if (top) {
+      const there = top.replies.some((r) => r.id === saved.id)
       const at = top.replies.indexOf(temp)
-      at === -1 ? top.replies.push(saved) : top.replies.splice(at, 1, saved)
+      if (at !== -1) top.replies.splice(at, 1, ...(there ? [] : [saved]))
+      else if (!there) top.replies.push(saved)
+      // Answered without opening "View replies" first: the earlier ones come in too.
+      if (!top.repliesLoaded && top.replies_count > top.replies.length) loadReplies(top).catch((err) => showToast(err.message))
     } else {
+      const there = items.value.some((c) => c.id === saved.id)
       const at = items.value.findIndex((c) => c.id === temp.id)
-      at === -1 ? items.value.unshift(withThread(saved)) : items.value.splice(at, 1, withThread(saved))
+      if (at !== -1) items.value.splice(at, 1, ...(there ? [] : [withThread(saved)]))
+      else if (!there) items.value.unshift(withThread(saved))
     }
     pic?.release()
     pointsMayHaveChanged()
@@ -260,7 +272,7 @@ async function remove(c) {
 }
 
 function onKey(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     send()
   } else if (e.key === 'Escape' && replyTarget.value) {
@@ -593,7 +605,8 @@ const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t.
 
 .photo-err {
   display: block;
-  padding: 4px 6px;
+  min-height: 32px;
+  padding: 4px 34px 4px 6px; /* clear of the x */
   color: var(--danger-text);
   font-size: var(--fs-xs);
 }

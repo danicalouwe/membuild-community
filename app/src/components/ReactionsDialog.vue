@@ -7,6 +7,7 @@ import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import ReactionBadge from './ReactionBadge.vue'
 import BaseDialog from './BaseDialog.vue'
+import { useLatest } from '../lib/useLatest.js'
 
 // "Who reacted": tabs for All and each reaction (most-used first), then
 // the people, each with their reaction badge on the avatar.
@@ -25,16 +26,19 @@ const loading = ref(false)
 
 const tabs = computed(() => Object.entries(counts.value).sort((a, b) => b[1] - a[1]))
 
+const latest = useLatest()
 async function load(reset = true) {
+  const current = latest() // switching tabs mid-load: only the newest answer counts
   loading.value = true
   try {
     const res = await api.postReactions(props.post.id, { type: tab.value, page: reset ? 1 : nextPage.value })
+    if (!current()) return
     counts.value = res.counts
     total.value = res.total
     items.value = reset ? res.items : [...items.value, ...res.items]
     nextPage.value = res.next_page
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 

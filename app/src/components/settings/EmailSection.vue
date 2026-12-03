@@ -137,7 +137,7 @@ const goesThrough = (plugin) => t.sprintf(/* translators: %s: name of the SMTP p
       <p v-else-if="testResult" class="result bad-box" role="alert">
         <Icon name="alert" :size="18" />
         <span><strong>{{ t.__('The email didn’t send.', 'membuild-community') }}</strong> {{ testResult.message }} <template v-if="form.email.mode === 'default'">{{ t.__('Choose Resend above (free for small communities, about 5 minutes to set up), then press Send a test email again.', 'membuild-community') }} <a href="https://resend.com/docs/introduction" target="_blank" rel="noopener">{{ t.__('How to set up Resend', 'membuild-community') }}</a></template>
-          <button v-if="testResult.details" type="button" class="details-link" :aria-expanded="showDetails" @click="showDetails = !showDetails">{{ t.__('Details for your host', 'membuild-community') }}</button>
+          <button v-if="testResult.details" type="button" class="details-link tap-44" :aria-expanded="showDetails" @click="showDetails = !showDetails">{{ t.__('Details for your host', 'membuild-community') }}</button>
         </span>
       </p>
       <div v-if="testResult && !testResult.ok && showDetails" class="details-box">
@@ -203,6 +203,16 @@ const goesThrough = (plugin) => t.sprintf(/* translators: %s: name of the SMTP p
   display: block;
   margin-top: 6px;
   font-size: var(--fs-sm);
+}
+
+/* Phones: "Details for your host" keeps its 44px tap area (tap-44) but grows downward, so it doesn't
+   reach "How to set up Resend" just above it. It ends a few px below the box, short of the details
+   box that opens under it (10px down). */
+@media (max-width: 767px) {
+  .bad-box .details-link.tap-44::after {
+    top: -4px;
+    transform: translateX(-50%);
+  }
 }
 
 .details-box {

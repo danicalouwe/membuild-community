@@ -16,7 +16,7 @@ import Toast from './components/Toast.vue'
 import ConfirmHost from './components/ConfirmHost.vue'
 import CopyLinkHost from './components/CopyLinkHost.vue'
 import MemberViewToggle from './components/MemberViewToggle.vue'
-import { asMember, canSeeAsMember } from './lib/preview.js'
+import { asMember, canSeeAsMember, formBarsOpen } from './lib/preview.js'
 import { replacement } from './lib/slots.js'
 import { me, refreshStats } from './stores/me.js'
 import { levelShown } from './lib/popups.js'
@@ -29,6 +29,7 @@ import { watchSettle } from './lib/settle.js'
 import { dialogJustClosed } from './lib/layers.js'
 
 const PostDialog = defineAsyncComponent(() => import('./components/PostDialog.vue'))
+const PostGoneNote = defineAsyncComponent(() => import('./components/PostGoneNote.vue'))
 // The dock pulls in the whole chat view, so it loads after the first paint.
 const ChatDock = defineAsyncComponent(() => import('./components/ChatDock.vue'))
 const VideoDock = defineAsyncComponent(() => import('./components/VideoDock.vue'))
@@ -138,18 +139,28 @@ watch(
 
 // Any page can open a post on top of itself with ?post=ID (used by notifications).
 const linked = ref(null)
+const goneLink = ref(null) // a link to a post that's gone: 'deleted' or 'locked', said at the top of the page
 const latestLink = useLatest()
 watch(
   () => route.query.post,
   async (id) => {
     const current = latestLink() // following a second link quickly: the first answer is ignored
     if (!id) return (linked.value = null)
-    const post = await api.post(Number(id)).catch(() => null)
+    goneLink.value = null
+    const post = await api.post(Number(id)).catch((err) => {
+      if (current() && err?.status === 404) goneLink.value = err.code === 'mbcom_post_locked' ? 'locked' : 'deleted'
+      return null
+    })
     if (!current()) return
     linked.value = post
     if (!post) closeLinked()
   },
   { immediate: true },
+)
+// The note goes when the member leaves the page.
+watch(
+  () => route.path,
+  () => (goneLink.value = null),
 )
 function closeLinked() {
   const { post, comment, ...query } = route.query
@@ -299,6 +310,7 @@ const shellData = computed(() => ({
     </aside>
 
     <main id="mbcom-main" ref="mainEl" class="main" tabindex="-1" :class="{ flush: route.name === 'places', centred, 'page-again': pageAgain }">
+      <PostGoneNote v-if="goneLink" :reason="goneLink" @close="goneLink = null" />
       <PageView />
     </main>
 
@@ -325,7 +337,7 @@ const shellData = computed(() => ({
 
     <PostDialog v-if="linked" :key="linked.id" :post="linked" :highlight="Number(route.query.comment) || 0" @close="closeLinked" />
     <ChatDock v-if="showDock" />
-    <MemberViewToggle v-else-if="canSeeAsMember && !(!isWide && ((route.name === 'messages' && route.params.threadId) || route.name === 'reels'))" /><!-- not over an open chat or the Reels buttons on a phone -->
+    <MemberViewToggle v-else-if="canSeeAsMember && !(!isWide && ((route.name === 'messages' && route.params.threadId) || route.name === 'reels' || formBarsOpen))" /><!-- not over an open chat, the Reels buttons or an event form's bottom bar on a phone (#167) -->
     <VideoDock v-if="video.media" />
     <ThemeSlot name="app.level-up" :data="{ levelUp: levelShown ? me.levelUp : null, dismiss: () => (me.levelUp = null) }"><LevelUpToast /></ThemeSlot>
     <Toast />

@@ -645,7 +645,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
           <h2>{{ waiting.title }}</h2>
           <p>{{ waitText(waiting)[0] }}<b>{{ opensDay(waiting.unlock_at) }}</b>{{ waitText(waiting)[1] }}</p>
           <span class="lv-opens"><Icon name="lock" :size="14" /> {{ opensShort(waiting.unlock_at) }}</span>
-          <button v-if="waiting.prev" class="btn btn-lg btn-dark cta" @click="open(waiting.prev.id)"><Icon name="chevronLeft" :size="18" /> {{ t.sprintf(/* translators: %s: lesson title */ t.__('Back to %s', 'membuild-community'), waiting.prev.title) }}</button>
+          <button v-if="waiting.prev" class="btn btn-lg btn-dark cta" @click="open(waiting.prev.id)"><Icon name="chevronLeft" :size="18" /> <span class="cta-text">{{ t.sprintf(/* translators: %s: lesson title */ t.__('Back to %s', 'membuild-community'), waiting.prev.title) }}</span></button>
           <button v-else class="btn btn-lg btn-dark cta" @click="setTab('overview')"><Icon name="chevronLeft" :size="18" /> {{ t.__('Back to the course', 'membuild-community') }}</button>
         </div>
 
@@ -657,7 +657,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
             <button class="btn btn-lg btn-primary" @click="openQuiz('take', orderWait.after.id)">{{ t.__('Go to the quiz', 'membuild-community') }}</button>
             <button class="btn btn-lg btn-ghost" @click="open(orderWait.after.id)"><Icon name="chevronLeft" :size="18" /> {{ t.sprintf(/* translators: %d: lesson number */ t.__('Back to Lesson %d', 'membuild-community'), orderWait.after.number) }}</button>
           </span>
-          <button v-else class="btn btn-lg btn-primary cta" @click="open(orderWait.after.id)">{{ t.sprintf(/* translators: %s: lesson title */ t.__('Go to %s', 'membuild-community'), orderWait.after.title) }} <Icon name="arrowRight" :size="18" /></button>
+          <button v-else class="btn btn-lg btn-primary cta" @click="open(orderWait.after.id)"><span class="cta-text">{{ t.sprintf(/* translators: %s: lesson title */ t.__('Go to %s', 'membuild-community'), orderWait.after.title) }}</span> <Icon name="arrowRight" :size="18" /></button>
         </div>
 
         <div v-else-if="lessonError" class="card locked">
@@ -987,6 +987,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 
 .card.locked h2 {
   margin: 14px 0 6px;
+  overflow-wrap: anywhere;
 }
 
 /* "Not open yet": the day it opens, then back to the lesson before it. */
@@ -1010,6 +1011,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 
 .card.locked.lv-wait p {
   max-width: 520px;
+  overflow-wrap: anywhere;
   margin: 0 auto;
   font-size: var(--fs-2xl);
   line-height: 1.6;
@@ -1035,7 +1037,20 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 .lv-wait .cta {
   display: flex;
   width: fit-content;
+  max-width: 100%;
   margin: 28px auto 0;
+}
+
+/* A long lesson name stays on the button's one line and ends in "…" (the full name is still read out). */
+.lv-wait .cta > :not(.cta-text) {
+  flex-shrink: 0;
+}
+
+.cta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card.locked p,
@@ -1168,6 +1183,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 
 .lv-ohead .lv-otitle {
   margin: 0 0 12px;
+  overflow-wrap: anywhere;
   font-size: var(--fs-4xl);
   line-height: 1.25;
 }
@@ -1220,6 +1236,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 
 .lv-mhead strong {
   display: block;
+  overflow-wrap: anywhere;
   font-size: var(--fs-xl);
 }
 
@@ -1498,6 +1515,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 
 .lv-title {
   margin: 0 0 14px;
+  overflow-wrap: anywhere;
   font-size: var(--fs-7xl);
   line-height: 1.2;
 }

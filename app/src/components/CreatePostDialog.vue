@@ -1,6 +1,6 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { askConfirm } from '../lib/confirm.js'
+import { askConfirm, confirmState } from '../lib/confirm.js'
 import { api } from '../api.js'
 import { cfg, feature } from '../config.js'
 import CourseLinkCard from './CourseLinkCard.vue'
@@ -346,7 +346,7 @@ async function submit() {
     // Reopen with everything restored, so nothing the member wrote is lost.
     window.dispatchEvent(
       new CustomEvent('mbcom:reopen-composer', {
-        detail: { text: share ? words : content, share, attachments: items, background: chosenBg, feeling: chosenFeeling, error: err.message, place, topic: topicId.value, poll: pollOn.value ? poll.value : null },
+        detail: { text: text.value.trim(), share, attachments: items, background: chosenBg, feeling: chosenFeeling, error: err.message, place, topic: topicId.value, poll: pollOn.value ? poll.value : null },
       }),
     )
   }
@@ -393,7 +393,10 @@ const panel = ref(null)
 useDialog(panel, { onClose: onEscape })
 
 function onKey(e) {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
+  if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || confirmState.open) return
+  // Only from this window: not from a picker on top of it, nor while it's put away with its page.
+  const el = panel.value
+  if (el?.contains(e.target) || (e.target === document.body && el?.getClientRects().length)) submit()
 }
 
 onMounted(() => {

@@ -43,7 +43,7 @@ async function copy(text, what) {
       <p class="text">{{ t.__('Share this link in your email, newsletter or anywhere your members are. Anyone with it can join.', 'membuild-community') }}</p>
       <span class="label">{{ t.__('Your join link', 'membuild-community') }}</span>
       <div class="row">
-        <input :value="link" readonly :aria-label="t.__('Your join link', 'membuild-community')" @focus="$event.target.select()" />
+        <input class="link-field" :value="link" readonly :aria-label="t.__('Your join link', 'membuild-community')" @focus="$event.target.select()" />
         <button type="button" class="btn-main" @click="copy(link, 'link')"><Icon name="copy" :size="18" /> {{ t.__('Copy link', 'membuild-community') }}</button>
       </div>
       <span class="label">{{ t.__('A message you can paste', 'membuild-community') }} <em>{{ t.__('(change it if you like)', 'membuild-community') }}</em></span>
@@ -100,7 +100,10 @@ async function copy(text, what) {
   gap: 10px;
 }
 
-.row input,
+.row .link-field {
+  flex: 1;
+}
+
 textarea {
   flex: 1;
   min-width: 0;

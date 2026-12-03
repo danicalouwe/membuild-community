@@ -499,7 +499,7 @@ function sendLike() {
 // Phones, like Messenger: the return key starts a new line, and Send sends.
 const touch = window.matchMedia('(pointer: coarse)')
 function onKey(e) {
-  if (e.key === 'Enter' && !e.shiftKey && !touch.matches) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch.matches) {
     e.preventDefault()
     send()
   } else if (e.key === 'Escape' && replyTo.value) {

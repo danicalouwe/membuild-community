@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, ref } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
 import { api } from '../api.js'
 import { closePoll, commentRemoved, forgetTopicLists, justPosted, removePost, setCoursePin, setPinned, setSaved, takePost, updatePost } from '../stores/feed.js'
-import { topics, topicsShown } from '../lib/topics.js'
+import { topicById, topics, topicsShown } from '../lib/topics.js'
 import { showToast } from '../lib/toast.js'
 import BaseDialog from './BaseDialog.vue'
 import { cfg } from '../config.js'
@@ -180,9 +180,12 @@ async function remove() {
     ? { title: t.__('Delete this poll?', 'membuild-community'), text: t.__('It’s gone for everyone, with its votes, comments and reactions. This can’t be undone.', 'membuild-community'), confirm: t.__('Delete poll', 'membuild-community') }
     : { title: t.__('Delete this post?', 'membuild-community'), text: t.__('It’s gone for everyone, with its comments and reactions. This can’t be undone.', 'membuild-community'), confirm: t.__('Delete post', 'membuild-community') }
   if (!(await askConfirm({ ...question, danger: true }))) return
+  const topicId = props.post.topic?.id
   const restore = takePost(props.post.id)
   try {
     await api.deletePost(props.post.id)
+    const inTopic = topicId && topicById(topicId)
+    if (inTopic) inTopic.posts = Math.max(0, (inTopic.posts || 0) - 1) // the topic's card counts it straight away
   } catch (err) {
     restore() // the server kept it, so it comes back where it was
     showToast(err.message)
@@ -652,6 +655,8 @@ async function remove() {
 }
 .topic-link {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere; /* a very long topic name */
   align-items: center;
   gap: 5px;
   color: var(--text-2);

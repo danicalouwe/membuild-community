@@ -1,11 +1,12 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, ref, useId, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { api } from '../api.js'
 import { cfg, feature } from '../config.js'
 import Icon from './Icon.vue'
 import { startAttachment } from '../lib/attachments.js'
 import { cityOfAddress, dateInZone, plainCover, zoneLabel, zonedToDate } from '../lib/events.js'
 import { t } from '../lib/i18n.js'
+import { formBarsOpen } from '../lib/preview.js'
 
 // The Address box sits beside the Find button, so its label is tied to it by id.
 const addressLabel = useId()
@@ -67,6 +68,9 @@ const groups = ref([])
 const places = ref([])
 const matches = ref([])
 const looking = ref(false)
+
+formBarsOpen.value++ // the phone's "See it as a member" button steps aside (#167)
+onBeforeUnmount(() => formBarsOpen.value--)
 
 onMounted(async () => {
   if (cfg.community.canManage) groups.value = (await api.groups().catch(() => ({ items: [] }))).items || []
@@ -650,6 +654,19 @@ textarea {
   color: var(--text-2);
 }
 
+/* #168: wherever the tab bar shows (up to 767px), the bar sits above it; when scrolling down slides
+   the tab bar away, the bar drops down with it, and comes back with it. */
+@media (max-width: 767px) {
+  .bar {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px);
+    transition: transform 0.25s ease;
+  }
+
+  .bars-hidden .bar {
+    transform: translateY(var(--tabbar-h));
+  }
+}
+
 @media (max-width: 600px) {
   .box {
     padding: 20px 16px;
@@ -677,7 +694,6 @@ textarea {
   }
 
   .bar {
-    bottom: calc(var(--tabbar-h) + 8px);
     flex-wrap: wrap;
   }
 

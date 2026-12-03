@@ -115,7 +115,7 @@ const roleLabel = (role) => (role === 'admin' ? t.__('Admin', 'membuild-communit
   <div class="members">
     <header class="head">
       <h1>{{ t.__('Members', 'membuild-community') }} <span v-if="total">{{ total.toLocaleString(locale) }}</span></h1>
-      <div class="sorts" role="tablist">
+      <div class="sorts pill-row" role="tablist">
         <button class="filter-pill" v-for="s in SORTS" :key="s.key" role="tab" :aria-selected="sort === s.key" :class="{ on: sort === s.key }" @click="sort = s.key">{{ s.label }}</button>
         <button v-if="online !== null" role="tab" class="online-tab filter-pill" :aria-selected="sort === 'online'" :class="{ on: sort === 'online' }" @click="sort = 'online'">
           <i class="green" aria-hidden="true" /> {{ t.__('Online now', 'membuild-community') }} <span class="count">{{ online }}</span>
@@ -529,14 +529,6 @@ const roleLabel = (role) => (role === 'admin' ? t.__('Admin', 'membuild-communit
 
   .person .phone-only {
     display: inline;
-  }
-
-  .sorts {
-    overflow-x: auto;
-    scrollbar-width: none;
-    /* Room for each filter's 44px tap area (a sideways-scrolling row clips what's outside it). */
-    margin-block: -4px;
-    padding-block: 4px;
   }
 
   .active.phone-only.now {

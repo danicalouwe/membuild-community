@@ -24,6 +24,7 @@
   --ok-text: #1f7a49;
   --warn-soft: #fff3d6;
   --warn-text: #7a4e00;
+  --react-gold-text: #8f5f00; /* Care, Haha, Wow and Sad as words: 4.5:1 or better on white and the grey fills (#148) */
   --tip-soft: #fff1e8;
   --tip-text: #7c2d12;
   --tip-strong: #c2410c;
@@ -113,6 +114,7 @@
     --ok-text: #6fd69a;
     --warn-soft: #3a2c0c;
     --warn-text: #f3c96b;
+    --react-gold-text: color-mix(in srgb, #f7b125 75%, var(--text)); /* as before in dark mode */
     --tip-soft: #3a2113;
     --tip-text: #ffc7a3;
     --tip-strong: #ff9a5c;
@@ -579,6 +581,33 @@ video {
     position: absolute;
     inset: -4px 0;
   }
+
+  /* A row of filter pills (#171): one row that scrolls sideways on its own (the page never does),
+     with a soft fade at the right edge, like Home's topics, saying there is more. Computers: as
+     each page lays it out. Markup: class="pill-row" on the pills' parent. */
+  .pill-row {
+    display: flex;
+    flex-wrap: nowrap;
+    flex-basis: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); /* exempt: mask shape, not a colour */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); /* exempt: mask shape, not a colour */
+    padding-right: 32px;
+    /* Room above and below for the pills' 44px tap area (a scrolling row clips what's outside it); the margin keeps the row's height. */
+    padding-block: 4px;
+    margin-block: -4px;
+  }
+
+  .pill-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pill-row > * {
+    flex: none;
+  }
 }
 
 /* Titles use the theme's heading font (the body font unless a theme sets one). */
@@ -591,6 +620,20 @@ h4 {
 
 /* ---------- Shared kit: one source of truth for the shapes every page repeats ----------
    A page uses these classes and keeps only what is truly its own (its layout, a one-off size). */
+
+/* A link shown to copy, in a read-only field: <input class="link-field" readonly>. Used by Invite
+   people's join link and the "Copy this link" box (#169). The page sets its width. */
+.link-field {
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  font-size: var(--fs-lg);
+}
 
 /* On/off switch: <input type="checkbox" class="switch" role="switch">. One look everywhere. */
 .switch {

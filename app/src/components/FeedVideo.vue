@@ -86,7 +86,7 @@ function toggleSound(e) {
     />
     <span v-if="isProcessing(media)" class="processing">{{ t.__('Processing video…', 'membuild-community') }}</span>
     <span v-else-if="videoFailure(media)" class="processing failed" role="status"><strong>{{ videoFailure(media).title }}</strong> {{ videoFailure(media).text }}</span>
-    <button class="sound" :aria-label="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" @click="toggleSound">
+    <button class="sound tap-44" :aria-label="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" @click="toggleSound">
       <Icon :name="muted ? 'mute' : 'volume'" :size="18" />
     </button>
     <span v-if="to" class="badge"><Icon name="film" :size="14" /> {{ t.__('Reel', 'membuild-community') }}</span>

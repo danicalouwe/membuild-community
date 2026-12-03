@@ -98,6 +98,8 @@ const paths = {
   quiz: 'M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M9 3h6v3H9zM9 13.5l2 2 4-4', // a clipboard with a tick: a lesson's quiz
   award: 'M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.5 13.8 7 21l5-3 5 3-1.5-7.2', // a rosette: a certificate
   retry: 'M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4', // try again
+  videoOff: 'M3 6h12v12H3zM15 10l6-3v10l-6-3M2 2l20 20', // the camera can't be used
+  switchCamera: 'M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM9 13.5a3 3 0 0 1 5-2.2M15 13.5a3 3 0 0 1-5 2.2M14 9.5v2h-2M10 17.5v-2h2', // front or back camera
   radio: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', // one right answer
   checkBox: 'M4 4h16v16H4zM8 12l3 3 5-6', // more than one right answer
 }

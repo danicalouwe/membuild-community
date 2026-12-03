@@ -541,6 +541,10 @@ const deleteTitle = computed(() => t.sprintf(/* translators: %s: lesson title */
   color: var(--text-2);
 }
 
+.where span {
+  overflow-wrap: anywhere;
+}
+
 .title {
   height: 60px;
   padding: 0 16px;

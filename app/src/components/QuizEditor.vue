@@ -619,6 +619,13 @@ const countLabel = computed(() => t.sprintf(/* translators: %d: number of questi
   .qe-picker {
     width: 100%;
   }
+  .qe-empty .qe-add {
+    align-self: stretch; /* the picker's 100% is the box's inner width here too, not just the button's */
+    pointer-events: none; /* the space beside the button still counts as outside, so a tap there closes the menu */
+  }
+  .qe-empty .qe-add > * {
+    pointer-events: auto;
+  }
   .qe-fail {
     grid-template-columns: 1fr;
   }

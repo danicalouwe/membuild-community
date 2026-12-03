@@ -4,7 +4,7 @@ let editFormats = null
 </script>
 
 <script setup>
-import { computed, defineAsyncComponent, nextTick, ref, onBeforeUnmount, onMounted } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, onBeforeUnmount, onMounted, watch } from 'vue'
 import GifMedia from './GifMedia.vue'
 import { gifBox } from '../lib/gifBox.js'
 import { cfg } from '../config.js'
@@ -48,7 +48,34 @@ const reporting = ref(false)
 // spills past it (content-visibility), so menus there open upward.
 const el = ref(null)
 const up = ref(false)
-onMounted(() => (up.value = !!el.value?.closest('.preview')))
+let inPreview = false
+onMounted(() => (up.value = inPreview = !!el.value?.closest('.preview')))
+// The list a comment scrolls in (an opened post's window), or nothing when the page itself scrolls.
+function scrollBox(from) {
+  let box = from.parentElement
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+  return box
+}
+// Anywhere else they open downward, unless that would run past the bottom of the list they
+// scroll in (the last comment of an opened post, just above the comment box). Then they open
+// upward too, but only when the whole menu fits above: what sticks out over the top of a list
+// can't be scrolled to, what runs past its bottom can.
+watch(menu, async (open) => {
+  if (!open || inPreview) return
+  up.value = false
+  await nextTick()
+  const list = el.value?.querySelector(':scope > .main .menu')
+  const button = menuButton()
+  if (!list || !button) return
+  // Only inside a list that scrolls by itself. On a page that scrolls as a whole they open
+  // downward as always: the bars fixed over the page aren't known here.
+  const edge = scrollBox(el.value)?.getBoundingClientRect()
+  if (!edge) return
+  const top = Math.max(edge.top, 0)
+  const bottom = Math.min(edge.bottom, window.innerHeight)
+  const at = button.getBoundingClientRect()
+  up.value = at.bottom + list.offsetHeight > bottom && at.top - top >= list.offsetHeight
+})
 
 // In the ⋯ menu: copy the comment's link, send it in a message, or the phone's share sheet.
 // The link opens the post with this comment scrolled into view.
@@ -116,8 +143,41 @@ function startEdit() {
     if (!el) return
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
+    el.closest('.edit').scrollIntoView({ block: 'nearest' })
+    showEditButtons()
   })
 }
+// Cancel and Save stay in sight (#176). In an opened post the comment box is stuck to the bottom of
+// the list and would cover them on the last comment, so the list scrolls just past it: when the
+// edit box opens, as it grows with the words, and when an error shows under it. A box taller than
+// the room above the comment box is left alone. Not while the emoji panel is open (it closes on any
+// scroll outside it): the list catches up when the panel closes.
+function showEditButtons() {
+  const form = editInput.value?.closest('.edit')
+  const bar = form?.closest('.thread')?.querySelector(':scope > .composer')
+  const box = bar && scrollBox(form)
+  if (!box) return
+  const at = form.getBoundingClientRect()
+  const under = at.bottom + 8 - bar.getBoundingClientRect().top
+  if (under > 0 && at.top - under >= box.getBoundingClientRect().top) box.scrollBy({ top: under })
+}
+watch([editText, editError], () => editing.value && !showEmoji.value && nextTick(showEditButtons))
+// The panel closes on pointerdown, so the list waits for the finger to lift: moving it under a tap
+// that is still going would make that tap miss Save.
+watch(showEmoji, (open, was) => {
+  if (open || !was || !editing.value) return
+  let done = false
+  const go = () => {
+    if (done) return
+    done = true
+    window.removeEventListener('pointerup', go, true)
+    window.removeEventListener('pointercancel', go, true)
+    if (editing.value && !showEmoji.value) nextTick(showEditButtons)
+  }
+  window.addEventListener('pointerup', go, true)
+  window.addEventListener('pointercancel', go, true)
+  setTimeout(go, 400) // closed by a key, or the lift was missed
+})
 // Back on the ⋯ button afterwards, so the keyboard carries on from the comment.
 function endEdit() {
   editing.value = false

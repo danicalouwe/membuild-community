@@ -72,6 +72,7 @@ h2 {
   margin: 0;
   font-size: var(--fs-5xl);
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .text {

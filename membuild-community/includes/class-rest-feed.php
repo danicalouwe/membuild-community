@@ -397,7 +397,28 @@ class Rest_Feed {
 
 	public static function get_post( \WP_REST_Request $req ) {
 		$post = self::find_post( (int) $req['id'] );
-		return $post ?: new \WP_Error( 'mbcom_not_found', __( 'Post not found.', 'membuild-community' ), array( 'status' => 404 ) );
+		if ( $post ) {
+			return $post;
+		}
+		// A link to a post in a course or topic this member doesn't have says so (the page shows
+		// "You can't open this post right now"); anything else reads as gone.
+		return self::locked_away( (int) $req['id'] )
+			? new \WP_Error( 'mbcom_post_locked', __( 'You can’t open this post right now.', 'membuild-community' ), array( 'status' => 404 ) )
+			: new \WP_Error( 'mbcom_not_found', __( 'Post not found.', 'membuild-community' ), array( 'status' => 404 ) );
+	}
+
+	/** True when a published post is hidden only because it's in a course or topic this member can't see. */
+	private static function locked_away( $id ) {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM %i WHERE id = %d AND status = 'published'", Install::table( 'posts' ), $id ), ARRAY_A );
+		if ( ! $row || Blocks::hides( $row['user_id'] ) ) {
+			return false;
+		}
+		if ( (int) $row['course_id'] && ! Discussions::can_read( $row ) ) {
+			return true;
+		}
+		$topic = (int) $row['topic_id'] ? Topics::get( (int) $row['topic_id'] ) : null;
+		return $topic && ! Topics::can_see( $topic );
 	}
 
 	/** Authors can change the words, feeling and background of their own post; photos stay as they are. */

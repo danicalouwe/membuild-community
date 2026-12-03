@@ -1061,6 +1061,9 @@ const counter = computed(() => `${form.value.description.length} / 160`)
 
 .cb-head h1 {
   flex: 1;
+  /* break-word, not anywhere, and capped at the row: a long name drops the labels to the next row first, then wraps. */
+  max-width: 100%;
+  overflow-wrap: break-word;
   margin: 0;
   font-size: var(--fs-8xl);
   line-height: 1.2;
@@ -1194,6 +1197,7 @@ const counter = computed(() => `${form.value.description.length} / 160`)
 
 .cb-section h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-2xl);
 }
 
@@ -1745,6 +1749,7 @@ const counter = computed(() => `${form.value.description.length} / 160`)
   font-size: var(--fs-md);
   font-weight: 700;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 

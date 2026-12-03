@@ -60,7 +60,7 @@ async function copy() {
     </template>
     <div class="cl">
       <h2>{{ copyBox.open.title }}</h2>
-      <input ref="field" class="link" type="text" readonly :value="copyBox.open.url" :aria-label="copyBox.open.title" @focus="$event.target.select()" />
+      <input ref="field" class="link-field link" type="text" readonly :value="copyBox.open.url" :aria-label="copyBox.open.title" @focus="$event.target.select()" />
       <div class="actions">
         <button type="button" class="btn btn-lg btn-ghost" @click="closeCopyBox">{{ t.__('Done', 'membuild-community') }}</button>
         <button type="button" class="btn btn-lg btn-primary" :aria-live="copied ? 'polite' : null" @click="copy">
@@ -88,7 +88,6 @@ h2 {
 
 .link {
   width: 100%;
-  min-width: 0;
 }
 
 .actions {

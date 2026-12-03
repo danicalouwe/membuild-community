@@ -13,6 +13,7 @@ import ReactionBadge from './ReactionBadge.vue'
 import { t } from '../lib/i18n.js'
 import { isTopLayer, pushLayer } from '../lib/layers.js'
 import { onTabbedButton } from '../lib/tabbed.js'
+import { chooseSound, soundChoice, storyPlayer } from '../lib/sound.js'
 
 /**
  * Full-screen story viewer. Tap right = next, tap left = previous, hold = pause.
@@ -25,7 +26,10 @@ const gi = ref(props.startGroup)
 const si = ref(0)
 const paused = ref(false)
 const ready = ref(false)
-const muted = ref(false)
+// Muted when the member turned sound off, or when the browser refused sound this time (the first tap
+// anywhere in the viewer turns it back on, since a tap is allowed to start sound).
+const refused = ref(false)
+const muted = computed(() => soundChoice.value === 'off' || refused.value)
 const showViewers = ref(false)
 const viewers = ref(null)
 const burst = ref(null)
@@ -35,7 +39,7 @@ const replyText = ref('')
 const replyBox = ref(null)
 const replying = ref(false) // the reply box has focus: pause until it's sent or left
 const sent = ref(false)
-const video = ref(null)
+const video = ref(storyPlayer()) // the shared story player, see lib/sound.js (ready before the first render places it)
 
 const group = computed(() => stories.groups[gi.value])
 const story = computed(() => group.value?.stories[si.value])
@@ -55,7 +59,10 @@ function firstUnseen(g) {
   return i === -1 ? 0 : i
 }
 
+let startedFor = null // the story whose video was already asked to play
+
 function show(g, s) {
+  startedFor = null
   gi.value = g
   si.value = s
   elapsed = 0
@@ -64,6 +71,32 @@ function show(g, s) {
   menu.value = false
   if (story.value) markSeen(group.value, story.value)
   preloadNext()
+  const v = video.value
+  if (story.value?.kind !== 'video') return v?.pause()
+  // The same <video> plays every story, so an iPhone that allowed sound once keeps allowing it.
+  v.poster = story.value.poster || ''
+  if (v.getAttribute('src') !== story.value.url) v.src = story.value.url
+  else v.currentTime = 0
+  // iPhones don't load a video until something asks it to play, so waiting for "can play" waits
+  // forever there: ask straight away (the spinner stays until it really plays). Right away, not after
+  // the screen updates, so a tap to the next story still counts as a tap for sound.
+  startVideo()
+}
+
+// Puts the shared player where the story's video goes, with this component's styles.
+function placeVideo(slot) {
+  const v = video.value
+  if (!slot || !v || v.parentNode === slot) return
+  for (const a of slot.attributes) if (a.name.startsWith('data-v-')) v.setAttribute(a.name, '')
+  v.className = 'photo'
+  slot.appendChild(v)
+}
+
+// A tap anywhere in the viewer brings back sound the browser refused (taps are allowed to start sound).
+function soundFromTap() {
+  if (!refused.value || soundChoice.value === 'off') return
+  refused.value = false
+  if (video.value && isVideo.value) video.value.muted = false
 }
 
 function next() {
@@ -125,16 +158,23 @@ watch([paused, showViewers, ready, replying], () => {
   else if (ready.value) v.play().catch(() => {})
 })
 
-function onVideoCanPlay() {
+function startVideo() {
   const v = video.value
+  // Only for a video story: the shared player may still finish loading after a move to a photo.
+  if (!v || !isVideo.value || startedFor === story.value.id) return
+  const id = story.value.id
+  startedFor = id
+  const still = () => startedFor === id && story.value?.id === id // not moved on to another story meanwhile
   v.muted = muted.value
   v.play()
-    .then(() => (ready.value = true))
-    .catch(() => {
-      // Autoplay with sound was refused: fall back to muted, which is always allowed.
-      muted.value = true
+    .then(() => still() && (ready.value = true))
+    .catch((err) => {
+      // Only a refusal of sound counts: a play cut short by moving to the next story isn't one.
+      if (!still() || err?.name !== 'NotAllowedError') return
+      // Sound was refused: play muted, which is always allowed. The member's choice stays as it was.
+      refused.value = true
       v.muted = true
-      v.play().then(() => (ready.value = true)).catch(() => {})
+      v.play().then(() => still() && (ready.value = true)).catch(() => {})
     })
 }
 
@@ -248,7 +288,10 @@ async function remove() {
   } else show(gi.value, Math.min(si.value, g.stories.length - 1))
 }
 
+const playerEvents = { canplay: () => startVideo(), timeupdate: () => isVideo.value && onVideoTime(), ended: () => isVideo.value && next() }
+
 onMounted(() => {
+  for (const [name, fn] of Object.entries(playerEvents)) video.value.addEventListener(name, fn)
   show(gi.value, group.value ? firstUnseen(group.value) : 0)
   raf = requestAnimationFrame(tick)
   opener = document.activeElement
@@ -258,6 +301,15 @@ onMounted(() => {
   nextTick(() => panel.value?.focus({ preventScroll: true }))
 })
 onBeforeUnmount(() => {
+  const v = video.value
+  if (v) {
+    for (const [name, fn] of Object.entries(playerEvents)) v.removeEventListener(name, fn)
+    v.pause()
+    v.remove()
+    v.removeAttribute('src') // stops the download; the player itself is kept for next time
+    v.removeAttribute('poster')
+    v.load()
+  }
   cancelAnimationFrame(raf)
   clearTimeout(holdTimer)
   window.removeEventListener('keydown', onKey)
@@ -273,15 +325,16 @@ function seenAt(iso) {
   return Date.now() - new Date(iso).getTime() < 60000 ? ago : t.sprintf(/* translators: %s: a short time, e.g. 2h */ t.__('%s ago', 'membuild-community'), ago)
 }
 const firstName = (u) => (u?.name || '').split(' ')[0]
-function unmute() {
-  muted.value = false
-  if (video.value) video.value.muted = false
+function setSound(on) {
+  chooseSound(on)
+  refused.value = false
+  if (video.value) video.value.muted = !on
 }
 </script>
 
 <template>
   <Teleport to="body">
-    <div ref="panel" class="viewer" role="dialog" aria-modal="true" tabindex="-1" :aria-label="storyLabel(group?.author.name)">
+    <div ref="panel" class="viewer" role="dialog" @pointerup.capture="soundFromTap" aria-modal="true" tabindex="-1" :aria-label="storyLabel(group?.author.name)">
       <button class="close-x" :aria-label="t.__('Close stories', 'membuild-community')" @click="emit('close')"><Icon name="close" :size="26" /></button>
       <button v-if="gi > 0" class="side left" :aria-label="t.__('Previous person', 'membuild-community')" @click="nextGroup(-1)"><Icon name="chevronLeft" :size="28" /></button>
       <button v-if="gi < stories.groups.length - 1" class="side right" :aria-label="t.__('Next person', 'membuild-community')" @click="nextGroup(1)"><Icon name="chevronRight" :size="28" /></button>
@@ -295,18 +348,7 @@ function unmute() {
           </template>
           <template v-else-if="story.kind === 'video'">
             <img v-if="story.poster" class="blur" :src="story.poster" alt="" aria-hidden="true" />
-            <video
-              :key="story.id"
-              ref="video"
-              class="photo"
-              :src="story.url"
-              :poster="story.poster || undefined"
-              playsinline
-              preload="auto"
-              @canplay="onVideoCanPlay"
-              @timeupdate="onVideoTime"
-              @ended="next"
-            />
+            <div :ref="placeVideo" class="video-slot" />
           </template>
           <p v-if="story.kind === 'text'" class="text-story">{{ story.text }}</p>
           <p v-else-if="story.text" class="caption" :class="{ mine: group.is_me }">{{ story.text }}</p>
@@ -330,7 +372,7 @@ function unmute() {
               <button :aria-label="paused ? t.__('Play', 'membuild-community') : t.__('Pause', 'membuild-community')" @click="paused = !paused">
                 <Icon :name="paused ? 'play' : 'pause'" :size="22" />
               </button>
-              <button v-if="isVideo" :aria-label="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" @click="muted = !muted; video && (video.muted = muted)">
+              <button v-if="isVideo" :aria-label="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" @click="setSound(muted)">
                 <Icon :name="muted ? 'mute' : 'volume'" :size="22" />
               </button>
               <div v-if="group.is_me" class="menu-wrap">
@@ -340,7 +382,7 @@ function unmute() {
               <button class="phone-close" :aria-label="t.__('Close stories', 'membuild-community')" @click="emit('close')"><Icon name="close" :size="22" /></button>
             </div>
           </div>
-          <button v-if="isVideo && muted && ready" class="sound-pill" @click="unmute"><Icon name="mute" :size="18" /> {{ t.__('Tap for sound', 'membuild-community') }}</button>
+          <button v-if="isVideo && muted && ready" class="sound-pill" @click="setSound(true)"><Icon name="mute" :size="18" /> {{ t.__('Tap for sound', 'membuild-community') }}</button>
         </div>
 
         <div v-if="!ready" class="spinner" role="status" :aria-label="t.__('Loading', 'membuild-community')" />
@@ -443,6 +485,10 @@ function unmute() {
   height: calc(100% + 80px);
   object-fit: cover;
   filter: blur(30px) brightness(0.6);
+}
+
+.video-slot {
+  display: contents;
 }
 
 .photo {

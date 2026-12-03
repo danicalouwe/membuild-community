@@ -11,6 +11,9 @@ import { cfg } from '../config.js'
 export const canSeeAsMember = !!cfg.community.canSeeAsMember
 export const memberPick = cfg.community.asMember || null // { group, level } while on
 export const asMember = ref(!!memberPick)
+// How many forms with their own bottom bar are open (New event, Edit event). On a phone the
+// "See it as a member" button stays out of the way while one is (#167).
+export const formBarsOpen = ref(0)
 
 function setCookie(value) {
   document.cookie = `mbcom_as_member=${value}; path=/; SameSite=Lax${value ? '' : '; max-age=0'}${location.protocol === 'https:' ? '; Secure' : ''}`

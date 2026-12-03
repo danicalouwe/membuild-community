@@ -142,7 +142,7 @@ const lockFoot = (lock) => (lock.reason === 'level' ? t.sprintf(/* translators: 
       <div v-if="owner" class="owner-actions">
         <button class="btn btn-lg btn-primary" @click="startNew"><Icon name="plus" :size="20" /> {{ t.__('New course', 'membuild-community') }}</button>
       </div>
-      <div v-else-if="counts.going || counts.done" class="filters" role="radiogroup" :aria-label="t.__('Show courses', 'membuild-community')">
+      <div v-else-if="counts.going || counts.done" class="filters pill-row" role="radiogroup" :aria-label="t.__('Show courses', 'membuild-community')">
         <button class="filter-pill" v-for="f in FILTERS" :key="f.key" role="radio" :aria-checked="filter === f.key" :class="{ on: filter === f.key }" @click="filter = f.key">
           {{ f.label }}<span v-if="f.n" class="n">{{ f.n }}</span>
         </button>
@@ -472,6 +472,7 @@ const lockFoot = (lock) => (lock.reason === 'level' ? t.sprintf(/* translators: 
 
 .resume-body strong {
   font-size: var(--fs-3xl);
+  overflow-wrap: anywhere;
 }
 
 .next {
@@ -727,6 +728,7 @@ const lockFoot = (lock) => (lock.reason === 'level' ? t.sprintf(/* translators: 
 .body h2 {
   margin: 0;
   font-size: var(--fs-3xl);
+  overflow-wrap: anywhere;
 }
 
 .desc {

@@ -20,6 +20,7 @@ import { t } from '../lib/i18n.js'
 import { useDialog } from '../lib/useDialog.js'
 import { onTabbedButton } from '../lib/tabbed.js'
 import { showCopyBox } from '../lib/copyBox.js'
+import { chooseSound, soundChoice } from '../lib/sound.js'
 
 const ReportDialog = defineAsyncComponent(() => import('../components/ReportDialog.vue'))
 
@@ -29,7 +30,21 @@ const list = lists.reels
 
 const scroller = ref(null)
 const active = ref(0)
-const muted = ref(sessionStorage.getItem('mbcom-muted') !== '0')
+// Starts muted until the member turns sound on; that choice is kept on this device (lib/sound.js).
+const muted = ref(soundChoice.value !== 'on')
+let refused = false // the browser refused sound this time; the next tap brings it back
+function setMuted(m) {
+  muted.value = m
+  refused = false
+  chooseSound(!m)
+}
+// Taps are allowed to start sound, so the first tap after a refusal turns the remembered sound back on.
+function soundFromTap() {
+  if (!refused || soundChoice.value !== 'on') return
+  refused = false
+  muted.value = false
+  videos.forEach((v) => (v.muted = false)) // now, inside the tap, not when the screen next updates
+}
 // Reduced motion on: each reel waits for a tap (the play button shows) instead of playing by itself.
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const paused = ref(calm)
@@ -105,7 +120,6 @@ watch(active, async (i, prev) => {
 })
 
 watch(muted, (m) => {
-  sessionStorage.setItem('mbcom-muted', m ? '1' : '0')
   videos.forEach((v) => (v.muted = m))
 })
 
@@ -114,8 +128,10 @@ function playCurrent() {
   const v = videos.get(active.value)
   if (!v || paused.value) return
   v.muted = muted.value
-  v.play().catch(() => {
-    // Autoplay with sound was blocked: fall back to muted, which is always allowed.
+  v.play().catch((err) => {
+    if (err?.name !== 'NotAllowedError') return // cut short by scrolling on, not a refusal of sound
+    // Autoplay with sound was blocked: fall back to muted, which is always allowed. The member's choice stays.
+    refused = true
     muted.value = true
     v.muted = true
     v.play().catch(() => {})
@@ -360,7 +376,7 @@ function onKey(e) {
   // Left and right skip 5 seconds on an uploaded reel, unless a menu or the comments panel has the keys.
   else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.closest?.('[role="menu"], .sheet') && activeVideo()) (e.preventDefault(), skip(e.key === 'ArrowLeft' ? -5 : 5))
   else if (e.key === ' ') (e.preventDefault(), togglePause())
-  else if (e.key === 'm') muted.value = !muted.value
+  else if (e.key === 'm') setMuted(!muted.value)
 }
 
 async function share(post) {
@@ -528,7 +544,7 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
 </script>
 
 <template>
-  <div class="stage" :class="{ 'comments-open': commentsFor && wide, 'on-youtube': activeIsEmbed, scrubbing, 'seek-hover': hovering }" :style="{ '--active-ar': activeRatio }">
+  <div class="stage" @pointerup.capture="soundFromTap" :class="{ 'comments-open': commentsFor && wide, 'on-youtube': activeIsEmbed, scrubbing, 'seek-hover': hovering }" :style="{ '--active-ar': activeRatio }">
     <h1 class="sr-only">{{ t.__('Reels', 'membuild-community') }}</h1>
     <div ref="scroller" class="reels" @scroll.passive="onScroll">
       <section v-for="(post, i) in list.items" :key="post.localKey || post.id" class="reel" :class="{ embed: isEmbed(post) }" :data-index="i">
@@ -540,7 +556,7 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
               :embed="post.media[0].embed"
               :active="i === active && !composer && !(commentsFor && !wide)"
               :muted="muted"
-              @unmuted="muted = false"
+              @unmuted="setMuted(false)"
             />
             <img v-else-if="nearby(i)" class="poster" :src="post.media[0].poster" alt="" loading="lazy" decoding="async" />
           </div>
@@ -609,7 +625,7 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
           <div v-if="i === active && paused" class="center-icon"><Icon name="play" :size="56" /></div>
           <div v-if="i === active && buffering && !paused && !isProcessing(post.media[0])" class="spinner" role="status" :aria-label="t.__('Loading', 'membuild-community')" />
           <!-- Sound and search as round buttons on the video, like Facebook. -->
-          <button class="on-video sound" :aria-label="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" :title="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" @click.stop="muted = !muted"><Icon :name="muted ? 'mute' : 'volume'" :size="24" /></button>
+          <button class="on-video sound" :aria-label="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" :title="muted ? t.__('Turn sound on', 'membuild-community') : t.__('Mute', 'membuild-community')" @click.stop="setMuted(!muted)"><Icon :name="muted ? 'mute' : 'volume'" :size="24" /></button>
           <button class="on-video find" :aria-label="t.__('Search', 'membuild-community')" :title="t.__('Search', 'membuild-community')" @click.stop="router.push({ name: 'search' })"><Icon name="search" :size="24" /></button>
           <span v-for="h in i === active ? hearts : []" :key="h.id" class="burst" :style="{ left: `${h.x}px`, top: `${h.y}px` }">❤️</span>
         </div>

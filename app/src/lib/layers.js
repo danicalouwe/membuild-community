@@ -60,7 +60,8 @@ function onKeydown(e) {
     const first = items[0]
     const last = items.at(-1)
     const inside = root.contains(document.activeElement)
-    if (e.shiftKey && (document.activeElement === first || !inside)) {
+    // On the window itself (it took the keyboard when its button went away, #161), Shift+Tab would leave it.
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === root || !inside)) {
       e.preventDefault()
       last.focus()
     } else if (!e.shiftKey && (document.activeElement === last || !inside)) {

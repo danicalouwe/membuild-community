@@ -6,6 +6,7 @@ import { storyBg } from '../lib/postStyle.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import { t } from '../lib/i18n.js'
+import { startStoriesFromTap } from '../lib/sound.js'
 // Loaded on first open, so the feed itself stays small.
 const StoryViewer = defineAsyncComponent(() => import('./StoryViewer.vue'))
 const StoryCreator = defineAsyncComponent(() => import('./StoryCreator.vue'))
@@ -33,6 +34,15 @@ function hoverPlay(e, on) {
   } else {
     v.pause()
   }
+}
+
+// Opening from the tap lets iPhones play the story's sound (see lib/sound.js).
+function open(i) {
+  // The story the viewer opens on (the first unseen one, else the first), not the tile's picture.
+  const g = stories.groups[i]
+  const s = g.stories.find((x) => !x.seen) || g.stories[0]
+  startStoriesFromTap(s?.kind === 'video' ? s.url : null)
+  viewing.value = i
 }
 
 // The tile previews the story the viewer will open on: the first unseen one.
@@ -75,14 +85,15 @@ onBeforeUnmount(() => window.removeEventListener('resize', update))
         v-for="(g, i) in stories.groups"
         :key="g.author.id"
         class="tile"
-        @click="viewing = i"
+        @click="open(i)"
         @pointerenter="hoverPlay($event, true)"
         @pointerleave="hoverPlay($event, false)"
       >
         <template v-for="s in [cover(g)]" :key="s.id">
           <img v-if="s.kind === 'photo'" class="poster" :src="s.url" alt="" loading="lazy" decoding="async" />
           <img v-else-if="s.kind === 'video' && s.poster" class="poster" :src="s.poster" alt="" loading="lazy" decoding="async" />
-          <video v-if="s.kind === 'video'" class="poster hover-video" :src="s.url" muted playsinline loop preload="none" />
+          <!-- No cover picture: the video shows its own first moment instead of a black tile. -->
+          <video v-if="s.kind === 'video'" class="poster hover-video" :class="{ shown: !s.poster }" :src="s.poster ? s.url : `${s.url}#t=0.5`" muted playsinline loop :preload="s.poster ? 'none' : 'metadata'" />
           <span v-else-if="s.kind === 'text'" class="poster text" :style="storyBg(s.background)">{{ s.text }}</span>
         </template>
         <span class="ring" :class="{ unseen: g.has_unseen || g.is_me }"><Avatar :user="g.author" :size="36" /></span>
@@ -157,7 +168,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', update))
   transition: opacity 0.2s ease;
 }
 
-.tile:hover .hover-video {
+.tile:hover .hover-video,
+.hover-video.shown {
   opacity: 1;
 }
 

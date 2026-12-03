@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import GifMedia from './GifMedia.vue'
 import FeedVideo from './FeedVideo.vue'
 import FeedEmbed from './FeedEmbed.vue'
@@ -20,6 +20,10 @@ function onViewerKey(e) {
   if (e.key === 'ArrowLeft' && viewer.value > 0) viewer.value--
   else if (e.key === 'ArrowRight' && viewer.value < images.value.length - 1) viewer.value++
 }
+// At the first or last photo its button goes off, and the keyboard's place goes with it: keep it in the viewer.
+watch(viewer, () => nextTick(() => {
+  if (viewerEl.value && !viewerEl.value.querySelector(':focus:enabled')) viewerEl.value.focus({ preventScroll: true })
+}))
 const images = computed(() => props.media.filter((m) => m.kind === 'image'))
 const video = computed(() => props.media.find((m) => m.kind === 'video'))
 const embed = computed(() => props.media.find((m) => m.kind === 'embed'))
@@ -61,6 +65,7 @@ const position = (n, total) => t.sprintf(/* translators: 1: number of the photo 
 
   <div v-else-if="images.length > 1" class="grid" :class="`n${shown.length}`">
     <button v-for="(m, i) in shown" :key="m.id || m.key" class="cell" @click="viewer = i">
+      <span class="sr-only">{{ t.__('Open photo', 'membuild-community') }}</span>
       <GifMedia v-if="m.mp4" :src="m.url" :mp4="m.mp4" :still="m.poster || ''" />
       <img v-else :src="m.url" alt="" loading="lazy" decoding="async" />
       <span v-if="m.via === 'giphy'" class="via">GIPHY</span>
@@ -69,14 +74,14 @@ const position = (n, total) => t.sprintf(/* translators: 1: number of the photo 
   </div>
 
   <Teleport to="body">
-    <div v-if="viewer >= 0" ref="viewerEl" class="viewer" role="dialog" aria-modal="true" :aria-label="t.__('Photo', 'membuild-community')" @click.self="viewer = -1" @keydown="onViewerKey">
-      <button class="close" :aria-label="t.__('Close', 'membuild-community')" @click="viewer = -1"><Icon name="close" /></button>
+    <div v-if="viewer >= 0" ref="viewerEl" class="viewer" tabindex="-1" role="dialog" aria-modal="true" :aria-label="t.__('Photo', 'membuild-community')" @click.self="viewer = -1" @keydown="onViewerKey">
+      <button class="close tap-44" :aria-label="t.__('Close', 'membuild-community')" @click="viewer = -1"><Icon name="close" /></button>
       <video v-if="images[viewer]?.mp4" :src="images[viewer].mp4" :poster="images[viewer].poster || images[viewer].url" autoplay muted loop playsinline disablepictureinpicture />
       <img v-else :src="images[viewer]?.url" alt="" />
       <div v-if="images.length > 1" class="nav">
-        <button :disabled="viewer === 0" :aria-label="t.__('Previous photo', 'membuild-community')" @click="viewer--">‹</button>
+        <button class="tap-44" :disabled="viewer === 0" :aria-label="t.__('Previous photo', 'membuild-community')" @click="viewer--">‹</button>
         <span>{{ position(viewer + 1, images.length) }}</span>
-        <button :disabled="viewer === images.length - 1" :aria-label="t.__('Next photo', 'membuild-community')" @click="viewer++">›</button>
+        <button class="tap-44" :disabled="viewer === images.length - 1" :aria-label="t.__('Next photo', 'membuild-community')" @click="viewer++">›</button>
       </div>
     </div>
   </Teleport>

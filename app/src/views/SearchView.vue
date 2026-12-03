@@ -45,6 +45,7 @@ const items = ref([])
 const nextPage = ref(null)
 const loading = ref(false)
 const loadingMore = ref(false)
+const failed = ref(false) // #157: the search itself didn't work (slow or offline), not "nothing matches"
 
 async function loadGroups() {
   const current = latest()
@@ -53,6 +54,7 @@ async function loadGroups() {
     return
   }
   loading.value = true
+  failed.value = false
   try {
     const res = await api.search(q.value, 'all')
     if (!current()) return
@@ -61,7 +63,10 @@ async function loadGroups() {
     totalMax.value = !!res.total_max
     rememberSearch(q.value)
   } catch {
-    if (current()) groups.value = {}
+    if (current()) {
+      groups.value = {}
+      failed.value = true
+    }
   } finally {
     if (current()) loading.value = false
   }
@@ -71,13 +76,21 @@ let asked = 0
 async function loadKind(page = 1) {
   if (type.value === 'all' || !words.value.length) return
   const mine = ++asked
-  if (page === 1) items.value = []
+  if (page === 1) {
+    items.value = []
+    failed.value = false // a new filter or search starts clean; the groups' own failure is loadGroups'
+  }
   loadingMore.value = true
   try {
     const res = await api.search(q.value, type.value, page)
     if (mine !== asked) return
     items.value = page === 1 ? res.items : [...items.value, ...res.items]
     nextPage.value = res.next_page
+  } catch {
+    if (mine === asked) {
+      if (page === 1) failed.value = true
+      nextPage.value = null
+    }
   } finally {
     if (mine === asked) loadingMore.value = false
   }
@@ -88,7 +101,10 @@ watch(q, () => {
   loadGroups()
   loadKind()
 })
-watch(type, () => loadKind())
+watch(type, (key) => {
+  if (key === 'all' && groups.value && Object.keys(groups.value).length) failed.value = false // back to All, which loaded fine
+  loadKind()
+})
 watch(q, (value) => (typed.value = value))
 
 let timer = null
@@ -119,7 +135,14 @@ const found = computed(() => KINDS.filter((k) => groups.value?.[k.key]?.count))
 const count = (key) => (groups.value?.[key]?.count_max ? '99+' : groups.value?.[key]?.count || 0)
 const filters = computed(() => (found.value.length ? [{ key: 'all', label: t.__('All', 'membuild-community'), n: totalText.value }, ...found.value.map((k) => ({ ...k, n: count(k.key) }))] : []))
 const current = computed(() => KINDS.find((k) => k.key === type.value))
-const nothing = computed(() => !!groups.value && !loading.value && !found.value.length)
+const nothing = computed(() => !failed.value && !!groups.value && !loading.value && !found.value.length)
+// Try again: the same search once more.
+function tryAgain() {
+  failed.value = false
+  groups.value = null
+  loadGroups()
+  loadKind()
+}
 const shorter = computed(() => {
   const w = words.value[0] || ''
   return [...w].length > 3 ? [...w].slice(0, 3).join('') : ''
@@ -189,8 +212,8 @@ const searched = computed(() => {
       <template v-else>
         <header v-if="!nothing" class="head">
           <h1>{{ resultsFor }}</h1>
-          <p v-if="groups">{{ across }}</p>
-          <p v-else class="skeleton" style="width: 220px; height: 16px" />
+          <p v-if="groups && !failed">{{ across }}</p>
+          <p v-else-if="!failed" class="skeleton" style="width: 220px; height: 16px" />
         </header>
         <header v-else class="head">
           <h1>{{ t.__('No results', 'membuild-community') }}</h1>
@@ -203,8 +226,15 @@ const searched = computed(() => {
           </button>
         </div>
 
+        <!-- The search didn't work: say so, with Try again (not "check the spelling") -->
+        <section v-if="failed" class="card none">
+          <span class="none-icon"><Icon name="retry" :size="34" /></span>
+          <strong role="alert">{{ t.__('Search didn’t work', 'membuild-community') }}</strong>
+          <button type="button" class="btn-grey" @click="tryAgain"><Icon name="retry" :size="19" /> {{ t.__('Try again', 'membuild-community') }}</button>
+        </section>
+
         <!-- Loading: card shapes -->
-        <section v-if="!groups" class="card group">
+        <section v-else-if="!groups" class="card group">
           <div v-for="n in 4" :key="n" class="sk sk-wait"><span class="skeleton" /><span><span class="skeleton" /><span class="skeleton" /></span></div>
         </section>
 

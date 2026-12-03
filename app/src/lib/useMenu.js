@@ -19,6 +19,26 @@ export function useMenu() {
   let listEl = null
   let remove = null
 
+  // #174: a menu with no room below it (above the phone tab bar) opens upward, right above its
+  // button, when there is more room there. Works for any menu placed with "top", by shifting it.
+  function place() {
+    if (!listEl || !triggerEl) return
+    listEl.style.marginTop = ''
+    const style = getComputedStyle(listEl)
+    if (style.position !== 'absolute' && style.position !== 'fixed') return
+    const list = listEl.getBoundingClientRect()
+    const button = triggerEl.getBoundingClientRect()
+    if (list.top < button.bottom) return // already opens upward or beside its button
+    const bar = document.querySelector('.tabbar')
+    const barTop = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : Infinity
+    const bottom = Math.min(window.visualViewport?.height || window.innerHeight, barTop) - 8
+    if (list.bottom <= bottom) return // fits below
+    const header = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0
+    const gap = list.top - button.bottom
+    if (button.top - header < bottom - button.bottom) return // more room below after all
+    listEl.style.marginTop = `${(parseFloat(style.marginTop) || 0) + button.top - gap - list.bottom}px`
+  }
+
   const items = () => (listEl ? [...listEl.querySelectorAll('[role="menuitem"]:not([disabled]), button:not([disabled]), a[href]')] : [])
 
   function onDoc(e) {
@@ -68,7 +88,10 @@ export function useMenu() {
     // Function refs, so they work inside v-if and from destructured objects.
     root: (el) => (rootEl = el),
     trigger: (el) => (triggerEl = el),
-    list: (el) => (listEl = el),
+    list: (el) => {
+      listEl = el
+      if (el && open.value) place()
+    },
     toggle,
     show,
     close,

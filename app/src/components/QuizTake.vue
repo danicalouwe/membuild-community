@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { api } from '../api.js'
 import { t } from '../lib/i18n.js'
 import Icon from './Icon.vue'
@@ -27,6 +27,14 @@ const picked = ref([])
 const busy = ref(false)
 const error = ref('')
 const result = ref(null) // { score, total, pass_mark, passed, on_fail }
+// Keyboard place (#172): after Check answer it stays on the button in the same spot (Next question),
+// after Next question it moves to the new question, instead of falling back to the top of the page.
+const navBtn = ref(null)
+const questionHead = ref(null)
+const focusNav = () => nextTick(() => navBtn.value?.focus({ preventScroll: true }))
+const focusQuestion = () => nextTick(() => questionHead.value?.focus({ preventScroll: true }))
+const resultHead = ref(null)
+const focusResult = () => nextTick(() => resultHead.value?.focus({ preventScroll: true }))
 
 async function load() {
   loadError.value = ''
@@ -104,12 +112,17 @@ async function check() {
       pending = res
       emit('finished', res)
     }
+    focusNav()
   } catch (err) {
-    if (err.status === 409) return load() // the owner changed the quiz: start from what it is now
+    if (err.status === 409) {
+      await load() // the owner changed the quiz: start from what it is now
+      return focusQuestion()
+    }
     error.value = err.message
   } finally {
     busy.value = false
   }
+  if (error.value) focusNav() // Check answer was disabled while sending, so give the keyboard its place back
 }
 let pending = null
 const isLast = computed(() => idx.value === total.value - 1)
@@ -118,12 +131,14 @@ function next() {
     result.value = pending.result
     pending = null
     window.scrollTo({ top: 0 })
+    focusResult() // the button is gone: the keyboard carries on from the result
     return
   }
   // Forward only, as drawn: there's no Back (See your answers shows them all at the end).
   idx.value = Math.min(total.value - 1, idx.value + 1)
   picked.value = []
   window.scrollTo({ top: 0 })
+  focusQuestion()
 }
 function tryAgain() {
   given.value = {}
@@ -131,6 +146,7 @@ function tryAgain() {
   result.value = null
   idx.value = 0
   window.scrollTo({ top: 0 })
+  focusQuestion()
 }
 // The last question of a quiz finished earlier in this visit: show the result, not Next question.
 const lastAnswered = computed(() => isLast.value && !!checked.value && Object.keys(given.value).length >= total.value)
@@ -170,7 +186,7 @@ const resultLine = computed(() => {
         <div class="qt-result-head">
           <span class="qt-badge" :class="result.passed ? 'ok' : result.on_fail === 'move_on' ? 'plain' : 'warn'"><Icon :name="result.passed || result.on_fail === 'move_on' ? 'check' : 'retry'" :size="20" /></span>
           <span>
-            <strong>{{ resultTitle }}</strong>
+            <strong ref="resultHead" class="qt-result-title" tabindex="-1">{{ resultTitle }}</strong>
             <small>{{ resultLine }}</small>
           </span>
         </div>
@@ -201,7 +217,7 @@ const resultLine = computed(() => {
         <span class="qt-track" role="progressbar" :aria-valuenow="idx + 1" aria-valuemin="1" :aria-valuemax="total" :aria-label="stepLabel"><i :style="{ width: `${((idx + 1) / total) * 100}%` }" /></span>
       </div>
       <section class="card qt-card" :aria-labelledby="`qt-q-${q.id}`">
-        <h1 :id="`qt-q-${q.id}`" class="qt-question">{{ q.question }}</h1>
+        <h1 :id="`qt-q-${q.id}`" ref="questionHead" class="qt-question" tabindex="-1">{{ q.question }}</h1>
         <p v-if="many" class="qt-how">{{ t.__('Tick every right answer.', 'membuild-community') }}</p>
         <img v-if="q.image" class="qt-image" :src="q.image.url" :width="q.image.width || null" :height="q.image.height || null" alt="" />
         <div class="qt-answers" :role="many ? 'group' : 'radiogroup'" :aria-labelledby="`qt-q-${q.id}`">
@@ -223,9 +239,9 @@ const resultLine = computed(() => {
         <p v-if="error" class="error-text" role="alert">{{ error }}</p>
         <div class="qt-nav">
           <span class="qt-grow" />
-          <button v-if="!checked" type="button" class="btn btn-lg btn-primary" :disabled="!picked.length || busy" @click="check">{{ busy ? t.__('Checking…', 'membuild-community') : t.__('Check answer', 'membuild-community') }}</button>
-          <button v-else-if="lastAnswered" type="button" class="btn btn-lg btn-primary" @click="next">{{ t.__('See your result', 'membuild-community') }}</button>
-          <button v-else type="button" class="btn btn-lg btn-primary" @click="next">{{ t.__('Next question', 'membuild-community') }}</button>
+          <button v-if="!checked" type="button" class="btn btn-lg btn-primary" :disabled="!picked.length || busy" ref="navBtn" @click="check">{{ busy ? t.__('Checking…', 'membuild-community') : t.__('Check answer', 'membuild-community') }}</button>
+          <button v-else-if="lastAnswered" type="button" class="btn btn-lg btn-primary" ref="navBtn" @click="next">{{ t.__('See your result', 'membuild-community') }}</button>
+          <button v-else type="button" class="btn btn-lg btn-primary" ref="navBtn" @click="next">{{ t.__('Next question', 'membuild-community') }}</button>
         </div>
       </section>
       <p class="qt-foot">{{ footLine }}</p>
@@ -283,6 +299,10 @@ const resultLine = computed(() => {
   overflow-wrap: anywhere; /* a long word with no spaces wraps instead of running off the screen */
   font-size: var(--fs-3xl);
   line-height: 1.3;
+}
+.qt-question:focus,
+.qt-result-title:focus {
+  outline: none; /* focused by Next question so the keyboard starts here (#172), not something to press */
 }
 .qt-how {
   margin: -4px 0 0;

@@ -9,6 +9,8 @@ import { startAttachment } from '../lib/attachments.js'
 import { STORY_BACKGROUNDS, storyBg } from '../lib/postStyle.js'
 import { cfg } from '../config.js'
 import Avatar from './Avatar.vue'
+import CameraRecorder from './CameraRecorder.vue'
+import { canRecord } from '../lib/camera.js'
 import Icon from './Icon.vue'
 import { t } from '../lib/i18n.js'
 import { useDialog } from '../lib/useDialog.js'
@@ -34,16 +36,35 @@ watch(
 )
 const fileInput = ref(null)
 const textInput = ref(null)
+// Record a video: our own camera, sharper than the phone's camera for websites (canvas: Story camera).
+const recordable = canRecord()
+const camera = ref(false)
+const recorded = ref(false) // the video came from our camera, so "Record again" replaces "Choose a different video"
+const tallTake = ref(false) // a computer's webcam: the Preview shows the tall middle that gets posted
 
 // A photo or video can be shared once it has finished uploading.
 const canShare = computed(() => (mode.value === 'text' ? !!text.value.trim() : item.value?.status === 'done'))
 const isVideo = computed(() => item.value?.kind === 'video')
 
-function useFile(file) {
+function useFile(file, { tall = false } = {}) {
   if (!file || !/^(image|video)\//.test(file.type)) return
   item.value?.cancel()
-  item.value = startAttachment(file, { bunny: false }) // stories last a day, so they stay on the site
+  item.value = startAttachment(file, { bunny: false, tall }) // stories last a day, so they stay on the site
+  recorded.value = false
+  tallTake.value = tall
   mode.value = 'media'
+}
+
+function recordedVideo(file, opts) {
+  camera.value = false
+  useFile(file, opts)
+  recorded.value = true
+  nextTick(() => document.getElementById('story-caption')?.focus({ preventScroll: true })) // "Record a video" is gone now
+}
+
+function chooseInstead() {
+  camera.value = false
+  fileInput.value.click()
 }
 
 function picked(e) {
@@ -158,11 +179,12 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
             <label class="label" for="story-caption">{{ t.__('Caption', 'membuild-community') }} <em>{{ t.__('(optional)', 'membuild-community') }}</em></label>
             <input id="story-caption" v-model="text" maxlength="250" :placeholder="t.__('Add text to your story', 'membuild-community')" />
             <div v-if="item?.status === 'working'" class="upload">
-              <span><strong>{{ t.__('Uploading…', 'membuild-community') }}</strong><b>{{ Math.round(item.progress * 100) }}%</b></span>
+              <span><strong>{{ item.preparing ? t.__('Preparing…', 'membuild-community') : t.__('Uploading…', 'membuild-community') }}</strong><b>{{ Math.round(item.progress * 100) }}%</b></span>
               <i><i :style="{ transform: `scaleX(${item.progress})` }" /></i>
             </div>
             <p v-if="item?.status === 'error'" class="error">{{ item.error }}</p>
-            <button type="button" class="btn-grey" @click="fileInput.click()"><Icon name="image" :size="18" /> {{ isVideo ? t.__('Choose a different video', 'membuild-community') : t.__('Choose a different photo', 'membuild-community') }}</button>
+            <button v-if="recorded" type="button" class="btn-grey" @click="camera = true"><Icon name="video" :size="18" /> {{ t.__('Record again', 'membuild-community') }}</button>
+            <button v-else type="button" class="btn-grey" @click="fileInput.click()"><Icon name="image" :size="18" /> {{ isVideo ? t.__('Choose a different video', 'membuild-community') : t.__('Choose a different photo', 'membuild-community') }}</button>
           </template>
 
           <p class="stays"><Icon name="clock" :size="18" /> {{ mode === 'choose' ? t.__('Stays up for 24 hours, then disappears. Every member can see it.', 'membuild-community') : t.__('Stays up for 24 hours.', 'membuild-community') }}</p>
@@ -177,10 +199,14 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
 
       <!-- Right: the two choices, then a live Preview -->
       <section class="right">
-        <div v-if="mode === 'choose'" class="choices">
+        <div v-if="mode === 'choose'" class="choices" :class="{ three: recordable }">
+          <button v-if="recordable" type="button" class="pick record" @click="camera = true">
+            <span class="p-icon"><Icon name="video" :size="26" /></span>
+            <span class="p-text"><strong>{{ t.__('Record a video', 'membuild-community') }}</strong><small>{{ t.__('Use your camera', 'membuild-community') }}</small></span>
+          </button>
           <button type="button" class="pick photo" @click="fileInput.click()">
             <span class="p-icon"><Icon name="image" :size="26" /></span>
-            <span class="p-text"><strong>{{ t.__('Photo or video', 'membuild-community') }}</strong><small>{{ t.__('From your phone or computer', 'membuild-community') }}</small></span>
+            <span class="p-text"><strong>{{ t.__('Photo or video', 'membuild-community') }}</strong><small>{{ recordable ? t.__('Choose one you already have', 'membuild-community') : t.__('From your phone or computer', 'membuild-community') }}</small></span>
           </button>
           <button type="button" class="pick words" @click="startText">
             <span class="p-icon t">T</span>
@@ -194,13 +220,15 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
             <div :ref="storyRef" class="story" :style="[mode === 'text' ? storyBg(background) : null, { '--fit': fit }]">
               <template v-if="mode === 'media' && item">
                 <img v-if="item.kind === 'image'" :src="item.previewUrl" alt="" />
-                <video v-else :src="item.previewUrl" muted playsinline autoplay loop />
+                <video v-else :src="item.previewUrl" :class="{ tall: tallTake && item.height > item.width }" muted playsinline autoplay loop />
                 <p v-if="text.trim()" class="caption">{{ text }}</p>
               </template>
               <p v-else-if="mode === 'text'" class="words-preview" :class="{ empty: !text.trim() }" :style="realWidth ? { width: `${realWidth}px`, transform: `translate(-50%, -50%) scale(${fit})` } : null">{{ text.trim() || t.__('Start typing', 'membuild-community') }}</p>
             </div>
           </div>
         </section>
+
+        <CameraRecorder v-if="camera" @done="recordedVideo" @close="camera = false" @pick="chooseInstead" />
       </section>
 
       <input ref="fileInput" class="sr-only" type="file" tabindex="-1" aria-hidden="true" accept="image/*,video/*" @change="picked" />
@@ -395,6 +423,7 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
 }
 
 .right {
+  position: relative; /* the camera covers it on computers */
   display: grid;
   place-items: center;
   min-width: 0;
@@ -427,12 +456,22 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
   box-shadow: var(--shadow-pop);
 }
 
+.choices.three .pick {
+  width: 236px; /* three side by side still fit next to the left column */
+}
+
+.pick.record {
+  background: linear-gradient(160deg, var(--player-surface) 0%, color-mix(in srgb, var(--player-surface) 78%, var(--on-color)) 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-color) 18%, transparent); /* an edge that shows on a dark page */
+}
+
 .pick.photo {
-  background: linear-gradient(160deg, #4f7cff 0%, #7b4dff 100%);
+  background: linear-gradient(160deg, #3367ff 0%, #7b4dff 100%); /* deep enough for white words (4.5:1) */
 }
 
 .pick.words {
   background: linear-gradient(160deg, #ff86b0 0%, #ffa07a 100%);
+  color: var(--ink); /* white was 2:1 on this light pink; dark words read at about 8:1 */
 }
 
 .p-icon {
@@ -504,6 +543,10 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
   border-radius: var(--radius-md);
   color: var(--on-color);
   background: var(--player-bg);
+}
+
+.story video.tall {
+  object-fit: cover;
 }
 
 .story img,
@@ -612,7 +655,8 @@ onBeforeUnmount(() => sizeWatch?.disconnect())
     width: 100%;
   }
 
-  .pick {
+  .pick,
+  .choices.three .pick {
     flex-direction: row;
     justify-content: flex-start;
     width: 100%;

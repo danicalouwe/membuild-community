@@ -86,6 +86,7 @@ export function forgetTopicLists(postId, toTopic) {
     if (!key.startsWith('topic-')) continue
     if (postId && !key.startsWith(`topic-${toTopic}-`)) {
       lists[key].items = lists[key].items.filter((p) => p.id !== postId)
+      lists[key].pinned = lists[key].pinned.filter((p) => p.id !== postId)
       continue
     }
     delete lists[key]
@@ -380,16 +381,27 @@ export async function setHelpful(post, on) {
   }
 }
 
-/** Pinning moves a post between the timeline and the pinned spot at the top. */
+/**
+ * Pinning moves a post between the timeline and the pinned spot at the top: on Home's two lists
+ * always, and on a topic's own lists when they hold the post (a topic's page shows its pinned
+ * posts on top too). Copies anywhere else just learn the new state, so their menu offers the
+ * right one of Pin to top and Unpin post.
+ */
 export function setPinned(post, pinned) {
-  for (const list of [lists.latest, lists.hot]) {
-    const copy = list.items.find((p) => p.id === post.id) || list.pinned.find((p) => p.id === post.id) || post
+  for (const [key, list] of Object.entries(lists)) {
+    const found = list.items.find((p) => p.id === post.id) || list.pinned.find((p) => p.id === post.id)
+    if (found) found.pinned = pinned
+    const home = list === lists.latest || list === lists.hot
+    if (!home && !(found && key.startsWith('topic-'))) continue
+    const copy = found || post
     copy.pinned = pinned
     if (pinned) {
       list.items = list.items.filter((p) => p.id !== post.id)
       if (!list.pinned.some((p) => p.id === post.id)) list.pinned.unshift(copy)
-    } else {
+    } else if (list.pinned.some((p) => p.id === post.id)) {
+      // Back at the top of the timeline, as in a course (setCoursePin), so it doesn't look deleted.
       list.pinned = list.pinned.filter((p) => p.id !== post.id)
+      if (list.loaded && !list.items.some((p) => p.id === post.id)) list.items.unshift(copy)
     }
   }
   post.pinned = pinned

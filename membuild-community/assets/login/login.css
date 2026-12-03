@@ -248,6 +248,10 @@ form { display: flex; flex-direction: column; gap: 18px; }
 	/* Forgot password sits close above the password box: its area grows upward, so a tap on the box or Show stays there. */
 	.label a::after { top: auto; bottom: -6px; height: 44px; transform: translateX(-50%); }
 	.show { height: 44px; }
+	/* "Keep me logged in" is a 22px row: its tap area is 44px tall, inside the room above and below it,
+	   and only as wide as the box and its words, so a tap beside them doesn't untick it. */
+	.check { width: fit-content; }
+	.check::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
 	/* The next event's day reads at 13px, like the date tiles in the community. */
 	.cal small { font-size: 13px; }
 }
