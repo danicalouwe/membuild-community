@@ -223,7 +223,7 @@ const unlockedCourses = (courses) => t.sprintf(/* translators: %s: course titles
         <p>{{ filter === 'unread' ? t.__('You’re all caught up.', 'membuild-community') : t.__('No alerts yet.', 'membuild-community') }}</p>
       </li>
     </ul>
-    <button v-if="nextPage" class="more" :disabled="loading" @click="load(false)">{{ t.__('See previous notifications', 'membuild-community') }}</button>
+    <button v-if="nextPage" class="more" :disabled="loading" @click="load(false)">{{ t.__('See previous alerts', 'membuild-community') }}</button>
   </div>
 </template>
 

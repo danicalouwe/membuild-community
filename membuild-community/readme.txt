@@ -4,7 +4,7 @@ Tags: community, social network, courses, membership, gamification
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.24.7
+Stable tag: 1.24.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -268,6 +268,13 @@ The community app is written in Vue and compiled into `assets/build/`. Its full,
 5. Community settings.
 
 == Changelog ==
+
+= 1.24.8 =
+* Fixed: in New message on phones, a tap anywhere on a picked person's name takes them off, not only the small x.
+* Fixed: a very long word with no spaces in a member's name, About you line or place wraps on their profile and in the owner's windows, instead of pushing the page sideways.
+* Fixed: on phones, the x that cancels a reply in a chat is easier to tap.
+* Fixed: a new group chat's name stops at 80 characters, the same as Rename group, so renaming no longer cuts it.
+* Fixed: the button that loads older alerts says "See previous alerts".
 
 = 1.24.7 =
 * New: Create story and New reel can record a video with the camera, right in the app. Videos stay sharp (full HD) instead of the 480 × 360 the phone gives websites. Up to 60 seconds, with Switch camera and Record again. On a computer the webcam video is kept tall, like a phone's.

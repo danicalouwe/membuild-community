@@ -499,6 +499,7 @@ h1 {
   margin: 0;
   font-size: var(--fs-9xl);
   line-height: 1.2;
+  overflow-wrap: anywhere; /* a very long one-word name wraps instead of pushing the page sideways */
 }
 
 .role {
@@ -521,6 +522,7 @@ h1 {
   margin: 8px 0 0;
   font-size: var(--fs-xl);
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .bio.empty {
@@ -696,6 +698,11 @@ h1 {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.about li span {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a long one-word place name */
 }
 
 .about :deep(svg) {
@@ -892,7 +899,9 @@ h1 {
 }
 
 .none strong {
+  max-width: 100%;
   font-size: var(--fs-3xl);
+  overflow-wrap: anywhere; /* "(a long one-word name) hasn't posted yet" */
 }
 
 .none p {
@@ -917,6 +926,7 @@ h1 {
 .blocked-note h2 {
   margin: 0 0 10px;
   font-size: var(--fs-3xl);
+  overflow-wrap: anywhere;
 }
 
 .blocked-note p {
@@ -937,6 +947,7 @@ h1 {
   margin: 0;
   padding: 30px 30px 0;
   font-size: var(--fs-5xl);
+  overflow-wrap: anywhere; /* a long one-word name wraps instead of being cut off */
 }
 
 .dlg {

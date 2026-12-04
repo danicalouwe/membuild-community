@@ -69,14 +69,15 @@ const startGroup = (n) => t.sprintf(/* translators: %d: number of people in the 
   <component :is="docked ? DockWindow : BaseDialog" :title="t.__('New message', 'membuild-community')" v-bind="docked ? {} : { width: 480, maxHeight: '640px', phone: 'full' }" @close="emit('close')">
     <div class="to">
       <span class="label">{{ t.__('To:', 'membuild-community') }}</span>
-      <span v-for="p in picked" :key="p.id" class="chip">
+      <!-- #185: a tap anywhere on the chip takes the person off (Danica, 3 Dec), with a 44px tap area on phones -->
+      <button v-for="p in picked" :key="p.id" type="button" class="chip tap-44" :aria-label="removeLabel(p.name)" @click="toggle(p)">
         {{ p.name }}
-        <button :aria-label="removeLabel(p.name)" @click="toggle(p)"><Icon name="close" :size="12" /></button>
-      </span>
+        <Icon name="close" :size="12" />
+      </button>
       <input ref="input" v-model="query" :placeholder="t.__('Search members', 'membuild-community')" :aria-label="t.__('Search members', 'membuild-community')" @keydown.enter.prevent="results[0] && toggle(results[0])" />
     </div>
 
-    <input v-if="isGroup" v-model="title" class="title" maxlength="100" :placeholder="t.__('Group name (optional)', 'membuild-community')" :aria-label="t.__('Group name', 'membuild-community')" />
+    <input v-if="isGroup" v-model="title" class="title" maxlength="80" :placeholder="t.__('Group name (optional)', 'membuild-community')" :aria-label="t.__('Group name', 'membuild-community')" />
 
     <ul class="people">
       <li v-for="p in results" :key="p.id">
@@ -108,6 +109,14 @@ const startGroup = (n) => t.sprintf(/* translators: %d: number of people in the 
   border-bottom: 1px solid var(--border);
 }
 
+/* Phones: the chips' 44px tap areas reach 9px above and below them, so wrapped rows get room
+   enough that a tap on the row below (another chip or the search box) never lands on a chip above. */
+@media (max-width: 767px) {
+  .to {
+    row-gap: 18px;
+  }
+}
+
 .label {
   color: var(--text-2);
   font-weight: 650;
@@ -123,11 +132,12 @@ const startGroup = (n) => t.sprintf(/* translators: %d: number of people in the 
   color: var(--accent-text);
   font-weight: 650;
   font-size: var(--fs-sm);
+  border: 0;
+  cursor: pointer;
 }
 
-.chip button {
-  display: grid;
-  color: inherit;
+.chip:hover {
+  background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent));
 }
 
 .to input {

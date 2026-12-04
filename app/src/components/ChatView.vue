@@ -825,7 +825,7 @@ const replyingTo = (name) => t.sprintf(/* translators: %s: the name of the perso
           <strong>{{ replyTo.mine ? t.__('Replying to yourself', 'membuild-community') : replyingTo(userById[replyTo.user_id]?.name) }}</strong>
           <span>{{ replyTo.content || t.__('Photo', 'membuild-community') }}</span>
         </div>
-        <button type="button" :aria-label="t.__('Cancel reply', 'membuild-community')" @click="replyTo = null"><Icon name="close" :size="16" /></button>
+        <button type="button" class="tap-44" :aria-label="t.__('Cancel reply', 'membuild-community')" @click="replyTo = null"><Icon name="close" :size="16" /></button>
       </div>
       <div v-if="photos.length" class="pending-photos">
         <span v-for="(p, i) in photos" :key="p.key" class="pp" :class="{ failed: p.status === 'error' }">

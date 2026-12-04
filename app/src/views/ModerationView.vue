@@ -489,6 +489,7 @@ function personLine(p) {
 
 .who strong {
   font-size: var(--fs-xl);
+  overflow-wrap: anywhere; /* "Profile of (a long one-word name)" */
 }
 
 .who small {
@@ -787,6 +788,7 @@ function personLine(p) {
   margin: 0;
   padding: 28px 30px 0;
   font-size: var(--fs-5xl);
+  overflow-wrap: anywhere; /* a long one-word name wraps instead of being cut off */
 }
 
 .dlg {

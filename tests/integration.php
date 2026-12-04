@@ -182,6 +182,19 @@ list( $s ) = mbcom_call( $cy, 'POST', "/messages/threads/{$tid}/messages", array
 mbcom_check( "…or post in it", in_array( $s, array( 403, 404 ), true ), (string) $s );
 list( , $pulse ) = mbcom_call( $ben, 'GET', '/messages/pulse' );
 mbcom_check( 'the pulse counts it as unread', (int) $pulse['unread'] >= 1 );
+// #183: a new group's name has the same 80-character limit as Rename group.
+list( $s, $grp ) = mbcom_call( $ana, 'POST', '/messages/threads', array( 'user_ids' => array( $ben, $cy ), 'title' => '  ' . str_repeat( 'é', 100 ) ) );
+mbcom_check( 'a new group’s name is cut at 80 characters, like a renamed one', 200 === $s && 80 === mb_strlen( (string) ( $grp['title'] ?? '' ) ), $s . ' ' . mb_strlen( (string) ( $grp['title'] ?? '' ) ) );
+list( , $grp2 ) = mbcom_call( $ana, 'PUT', "/messages/threads/{$grp['id']}", array( 'title' => (string) $grp['title'] ) );
+mbcom_check( '…so saving it again in Rename group changes nothing', ( $grp2['title'] ?? null ) === $grp['title'] );
+foreach ( array( $ana, $ben, $cy ) as $leaver ) {
+	mbcom_call( $leaver, 'POST', "/messages/threads/{$grp['id']}/leave" );
+}
+list( $s, $grp3 ) = mbcom_call( $ana, 'POST', '/messages/threads', array( 'user_ids' => array( $ben, $cy ), 'title' => array( 'x' ) ) );
+mbcom_check( '…and a name that isn’t text gives a group with no name', 200 === $s && empty( $grp3['title'] ), wp_json_encode( $grp3['title'] ?? null ) );
+foreach ( array( $ana, $ben, $cy ) as $leaver ) {
+	mbcom_call( $leaver, 'POST', "/messages/threads/{$grp3['id']}/leave" );
+}
 
 /* ---------------------------------------------------------------- */
 mbcom_section( 'Moderation' );

@@ -133,7 +133,7 @@ class Rest_Messages {
 		if ( Blocks::filter( $others ) !== $others ) {
 			return new \WP_Error( 'mbcom_blocked', __( 'You can’t message this person.', 'membuild-community' ), array( 'status' => 403 ) );
 		}
-		$thread_id = 1 === count( $others ) ? self::direct_thread( $me, $others[0] ) : self::create_thread( 'group', array_merge( array( $me ), $others ), sanitize_text_field( $req['title'] ?? '' ) );
+		$thread_id = 1 === count( $others ) ? self::direct_thread( $me, $others[0] ) : self::create_thread( 'group', array_merge( array( $me ), $others ), mb_substr( trim( sanitize_text_field( $req['title'] ?? '' ) ), 0, self::MAX_TITLE ) );
 		return self::thread_payload( $thread_id );
 	}
 
