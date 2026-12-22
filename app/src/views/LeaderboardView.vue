@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { cfg, levelLabel } from '../config.js'
 import { compactNumber } from '../lib/time.js'
 import { canDock, openChat } from '../stores/chatDock.js'
@@ -29,6 +29,7 @@ const PERIODS = [
 const period = ref('30')
 const data = ref(null)
 const loading = ref(true)
+const failed = ref('') // why there is no board to show
 const shown = ref(10)
 
 // Switching periods quickly: only the answer for the period picked last is shown.
@@ -39,13 +40,15 @@ async function load() {
   const mine = ++asked
   loading.value = true
   try {
-    const res = await api.leaderboard(period.value)
+    const res = answered(await api.leaderboard(period.value))
     if (mine !== asked) return
     data.value = res
+    failed.value = ''
     shownFor = period.value
     shown.value = 10
   } catch (e) {
     if (mine !== asked) return
+    if (!data.value) return (failed.value = e.message) // nothing on screen yet: the page itself says so, with Try again
     showToast(e.message)
     // The old list is still on screen, so its own tab is lit again: "This month" never sits over All time's points.
     if (shownFor && shownFor !== period.value) {
@@ -150,10 +153,19 @@ onActivated(async () => {
   window.addEventListener('resize', onScroll)
   if (!away) return
   const mine = ++asked
-  const res = await api.leaderboard(period.value).catch(() => null)
-  if (res && mine === asked) {
+  let why = ''
+  const res = await api.leaderboard(period.value).then(answered).catch((e) => ((why = e.message), null))
+  if (mine !== asked) return
+  loading.value = false // it took the place of a period still loading when the member left (#273)
+  if (res) {
     data.value = res
+    failed.value = ''
     shownFor = period.value
+  } else if (!data.value) {
+    failed.value = why // left before the first answer: the page says why, as on a first load
+  } else if (shownFor && shownFor !== period.value) {
+    goingBack = true
+    period.value = shownFor
   }
 })
 onDeactivated(() => {
@@ -179,9 +191,9 @@ const writePost = () => router.push({ name: 'feed', query: { write: 1 } })
 </script>
 
 <template>
-  <div class="board page-in">
+  <div class="board page-in" :class="{ solo: failed && !data }">
     <!-- Computers: your level and every level, then how points are earned. -->
-    <aside class="side" :aria-label="t.__('Levels and points', 'membuild-community')">
+    <aside v-if="data || !failed" class="side" :aria-label="t.__('Levels and points', 'membuild-community')">
       <ThemeSlot name="leaderboard.levels" :data="{ levels: data?.levels || [], progress: data?.progress }"><LevelsCard :levels="data?.levels || []" :progress="data?.progress" /></ThemeSlot>
       <ThemeSlot name="leaderboard.earn-points" :data="{ rules: data?.rules || [] }"><EarnPoints :rules="data?.rules || []" /></ThemeSlot>
     </aside>
@@ -210,6 +222,12 @@ const writePost = () => router.push({ name: 'feed', query: { write: 1 } })
       <ol v-if="loading && !data" class="list" aria-hidden="true">
         <li v-for="n in 8" :key="n" class="row sk sk-wait"><span class="skeleton" style="width: 18px; height: 14px" /><span class="skeleton" style="width: 44px; height: 44px; border-radius: 50%" /><span class="skeleton" style="flex: 1; max-width: 200px; height: 16px" /><span class="skeleton" style="width: 40px; height: 16px; margin-left: auto" /></li>
       </ol>
+
+      <div v-else-if="!data" class="empty-state" role="alert">
+        <strong class="empty-state-title">{{ t.__('The leaderboard didn’t load', 'membuild-community') }}</strong>
+        <p class="empty-state-text">{{ failed }}</p>
+        <button class="btn btn-lg btn-primary" @click="load">{{ t.__('Try again', 'membuild-community') }}</button>
+      </div>
 
       <!-- Nobody has points in this period yet. -->
       <ThemeSlot v-else-if="data && !items.length" name="app.empty-state" :data="{ page: 'leaderboard', icon: 'star', title: emptyTitle, text: t.__('Post or comment and you’ll be the first one on the board.', 'membuild-community') }">
@@ -272,6 +290,11 @@ const writePost = () => router.push({ name: 'feed', query: { write: 1 } })
   max-width: 1040px;
   margin: 0 auto;
   padding: 28px 16px 48px;
+}
+
+/* It didn’t load: no levels or points to show beside it. */
+.board.solo {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .side {

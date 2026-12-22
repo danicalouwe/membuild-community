@@ -7,6 +7,7 @@ import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import PostCard from './PostCard.vue'
 import { t } from '../lib/i18n.js'
+import { mayLeaveReply } from '../lib/replyBox.js'
 import { showToast } from '../lib/toast.js'
 const CreatePostDialog = defineAsyncComponent(() => import('./CreatePostDialog.vue'))
 
@@ -42,9 +43,17 @@ watch(list, load, { immediate: true })
 let timer = null
 watch(typed, (v) => {
   clearTimeout(timer)
-  timer = setTimeout(() => (query.value = v.trim().length >= 2 ? v.trim() : ''), 300)
+  timer = setTimeout(async () => {
+    const q = v.trim().length >= 2 ? v.trim() : ''
+    if (q === query.value) return
+    if (await mayLeaveReply(root.value)) query.value = q
+    else typed.value = query.value // still writing: the search waits
+  }, 300)
 })
 onBeforeUnmount(() => clearTimeout(timer))
+async function setSort(key) {
+  if (sort.value !== key && (await mayLeaveReply(root.value))) sort.value = key
+}
 
 const dialog = shallowRef(null) // null | { draft }
 const composerPlace = computed(() => ({ course: { id: props.course.id, title: props.course.title }, lesson: props.lesson ? { id: props.lesson.id, title: props.lesson.title } : null }))
@@ -131,7 +140,7 @@ onBeforeUnmount(() => observer?.disconnect())
         <input v-model="typed" type="search" :placeholder="whole ? t.__('Search all posts', 'membuild-community') : t.__('Search this discussion', 'membuild-community')" :aria-label="whole ? t.__('Search all posts', 'membuild-community') : t.__('Search this discussion', 'membuild-community')" />
       </label>
       <div v-if="!nothing && helpfulOn" class="sorts" role="radiogroup" :aria-label="t.__('Sort posts', 'membuild-community')">
-        <button class="filter-pill" v-for="(label, key) in SORTS" :key="key" role="radio" :aria-checked="sort === key" :class="{ on: sort === key }" @click="sort = key">{{ label }}</button>
+        <button class="filter-pill" v-for="(label, key) in SORTS" :key="key" role="radio" :aria-checked="sort === key" :class="{ on: sort === key }" @click="setSort(key)">{{ label }}</button>
       </div>
     </div>
 

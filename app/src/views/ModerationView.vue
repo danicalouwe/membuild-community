@@ -153,9 +153,18 @@ async function confirmTakeDown() {
   try {
     takeCounts(await api.resolveReport(it.object_type, it.object_id, 'remove'))
     if (it.object_type === 'post') removePost(it.object_id)
-    if (also !== 'none') takeCounts(await api.restrict(it.author.id, { status: also === 'ban' ? 'banned' : 'muted', days: also === 'ban' ? 0 : 7 }))
+    // It's down now, whatever happens to the mute: the card leaves, and a mute that failed says so (#256).
     items.value = items.value.filter((x) => x !== it)
     takeDown.value = null
+    if (also !== 'none') {
+      try {
+        takeCounts(await api.restrict(it.author.id, { status: also === 'ban' ? 'banned' : 'muted', days: also === 'ban' ? 0 : 7 }))
+      } catch {
+        const text = also === 'ban' ? /* translators: %s: the member's first name */ t.__('Taken down, but %s couldn’t be banned.', 'membuild-community') : /* translators: %s: the member's first name */ t.__('Taken down, but %s couldn’t be muted.', 'membuild-community')
+        showToast(t.sprintf(text, first(it.author)), '', { action: { label: t.__('View profile', 'membuild-community'), to: { name: 'member', params: { id: it.author.id } } } })
+        return
+      }
+    }
     showToast(also === 'ban' ? t.sprintf(t.__('Taken down, and %s is banned.', 'membuild-community'), first(it.author)) : also === 'mute7' ? t.sprintf(t.__('Taken down, and %s is muted for 7 days.', 'membuild-community'), first(it.author)) : t.__('Taken down. It’s in Done.', 'membuild-community'))
   } catch (err) {
     showToast(err.message)

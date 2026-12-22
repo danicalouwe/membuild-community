@@ -10,9 +10,10 @@ import { pushLayer } from './layers.js'
  *   <div :ref="menuRoot"> <button :ref="menuTrigger" :aria-expanded="menu" aria-haspopup="menu" @click="toggleMenu">
  *   <div v-if="menu" :ref="menuList" role="menu" @keydown="onMenuKey"> <button role="menuitem" …>
  *
+ * { flip: false }: it always opens below its button (inside a box that would cut it off above).
  * Listeners exist only while it is open, so a feed of cards with menus costs nothing.
  */
-export function useMenu() {
+export function useMenu({ flip = true } = {}) {
   const open = ref(false)
   let rootEl = null
   let triggerEl = null
@@ -22,7 +23,7 @@ export function useMenu() {
   // #174: a menu with no room below it (above the phone tab bar) opens upward, right above its
   // button, when there is more room there. Works for any menu placed with "top", by shifting it.
   function place() {
-    if (!listEl || !triggerEl) return
+    if (!flip || !listEl || !triggerEl) return
     listEl.style.marginTop = ''
     const style = getComputedStyle(listEl)
     if (style.position !== 'absolute' && style.position !== 'fixed') return

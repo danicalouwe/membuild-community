@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  *
  *   GET    /events ?when=upcoming|past&page=     cards
  *   POST   /events                               create (staff)
- *   PUT    /events/{id}                          edit (staff); a new time tells everyone going
+ *   PUT    /events/{id}                          edit (staff); a new time tells everyone going, unless it's cancelled
  *   POST   /events/{id}/cancel                   cancel (staff); tells everyone going
  *   PUT    /events/{id}/rsvp {status}            going | interested
  *   DELETE /events/{id}/rsvp
@@ -330,7 +330,7 @@ class Events {
 				Media::attach( get_current_user_id(), (int) $row['id'], array( (int) $req['cover_media_id'] ) );
 			}
 		}
-		if ( $moved ) {
+		if ( $moved && 'cancelled' !== $row['event_status'] ) { // a new time for a cancelled event would read as if it's on again
 			self::tell_attendees( (int) $row['id'], 'event_changed' );
 		}
 		return Rest_Feed::format_posts( array( self::row( (int) $row['id'] ) ) )[0];

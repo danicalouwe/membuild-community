@@ -1,35 +1,76 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { api } from '../api.js'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { answered, api, timeLimit } from '../api.js'
 import { feature } from '../config.js'
 import Icon from '../components/Icon.vue'
 import { t } from '../lib/i18n.js'
+import { showToast, showToastUnlessSeen } from '../lib/toast.js'
 
 // Emails you get: its own page (from the profile menu, Edit profile and every email's
 // footer). How often as three choices, then what to email about. Saves by itself.
 const prefs = ref(null)
 const status = ref('') // '' | 'saving' | 'saved' | 'error'
 const error = ref('')
+const errorLine = ref(null)
+
+let saved = null // the choices as the server has them
 
 onMounted(async () => {
   try {
-    prefs.value = await api.emailPrefs()
+    saved = answered(await api.emailPrefs())
+    prefs.value = { ...saved }
   } catch (e) {
     error.value = e.message
   }
 })
 
+// One save at a time: a choice made during a save goes in the next one. When a save fails, the
+// page goes back to what is saved, so nobody thinks their emails are off while they keep coming.
+let saving = false
+let changed = false // another choice was made while a save was on its way
+let left = false
+onBeforeUnmount(() => (left = true))
+const choices = ({ frequency, messages, activity, events }) => ({ frequency, messages, activity, events })
 async function save(patch) {
   Object.assign(prefs.value, patch)
+  if (saving) {
+    changed = true
+    return
+  }
+  saving = true
   status.value = 'saving'
+  error.value = ''
+  do {
+    changed = false
+    const sent = choices(prefs.value)
+    try {
+      saved = await send(sent)
+      if (changed) continue
+      prefs.value = { ...saved }
+      status.value = 'saved'
+    } catch (e) {
+      if (changed) continue // the newer choices are sent next, and hold this one too
+      prefs.value = { ...saved }
+      status.value = 'error'
+      const back = t.__('Your email choices were put back.', 'membuild-community')
+      error.value = `${e.message} ${back}`
+      if (left) showToast(error.value)
+      else showToastUnlessSeen(() => errorLine.value, back) // on a phone the message at the top can be out of sight
+    }
+  } while (changed)
+  saving = false
+}
+// When the answer got lost, the save may still have worked: ask the server before saying it didn't.
+async function send(sent) {
   try {
-    const { frequency, messages, activity, events } = prefs.value
-    prefs.value = await api.saveEmailPrefs({ frequency, messages, activity, events })
-    status.value = 'saved'
-    error.value = ''
+    return answered(await api.saveEmailPrefs(sent))
   } catch (e) {
-    status.value = 'error'
-    error.value = e.message
+    if (e.code !== 'no_answer') throw e
+    const now = await api.emailPrefs({ signal: timeLimit(8000) }).catch(() => null)
+    if (!now) throw e
+    saved = now
+    if (JSON.stringify(choices(now)) !== JSON.stringify(sent)) throw e
+    return now
   }
 }
 
@@ -54,7 +95,7 @@ const ABOUT = [
       <span v-else-if="status === 'saving'" class="status-tag lg">{{ t.__('Saving…', 'membuild-community') }}</span>
     </div>
     <p v-if="prefs" class="page-intro">{{ t.sprintf(/* translators: %s: email address */ t.__('Sent to %s. Changes save by themselves.', 'membuild-community'), prefs.email) }}</p>
-    <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <p v-if="error" ref="errorLine" class="error-text" role="alert">{{ error }}</p>
 
     <template v-if="prefs">
       <p v-if="!prefs.enabled" class="note warn"><Icon name="bell" :size="18" /> {{ t.__('This community doesn’t send emails right now. Your choices are kept for when it does.', 'membuild-community') }}</p>

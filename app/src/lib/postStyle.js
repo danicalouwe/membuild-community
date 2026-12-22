@@ -61,3 +61,12 @@ export const EMOJIS = [
   '😡', '🤯', '😱', '🙏', '👏', '🙌', '💪', '👍', '👎', '🤝', '❤️', '🧡', '💛', '💚', '💙', '💜',
   '🔥', '✨', '🎉', '💯', '✅', '⭐', '🌟', '☀️', '🌈', '☕', '🍕', '🎂', '🎁', '📚', '🏆', '🚀',
 ]
+
+/**
+ * A text story in a small tile: one long word makes the words a little smaller, so "Congratulations!"
+ * stays whole; a longer one, or a link, wraps (#203). Used as --word by the tile's font-size.
+ */
+export function tileWords(text) {
+  const longest = Math.max(0, ...String(text || '').split(/\s+/).map((w) => w.length))
+  return { '--word': Math.max(0.75, Math.min(1, 13 / (longest || 1))) }
+}

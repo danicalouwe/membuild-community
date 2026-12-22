@@ -13,8 +13,8 @@ const monthFmt = new Intl.DateTimeFormat(locale, { month: 'short' })
 export const startOf = (e) => new Date(e.at)
 export const endOf = (e) => new Date(new Date(e.at).getTime() + e.minutes * 60000)
 
-/** "Thu, Oct 22 · 7:00 PM" */
-export const whenShort = (e) => `${dayFmt.format(startOf(e))} · ${timeFmt.format(startOf(e))}`
+/** "Thu, Oct 22 · 7:00 PM", or "Wed, Jan 13 · 1:00 PM EST" in the place's own time when it's held in another zone, like the badge. */
+export const whenShort = (e) => (otherZone(e) ? `${dayShort(e)} · ${startTime(e)}` : `${dayFmt.format(startOf(e))} · ${timeFmt.format(startOf(e))}`)
 
 /** "Thursday, October 22 · 7:00 – 7:45 PM" */
 export const whenLong = (e) => `${longDayFmt.format(startOf(e))} · ${timeFmt.format(startOf(e))} – ${timeFmt.format(endOf(e))}`
@@ -191,16 +191,34 @@ export function zoneLabel(tz, city = '') {
 /** The short zone name ("CT", "GMT+8") in `tz`. */
 export const shortZone = (tz, at = new Date()) => new Intl.DateTimeFormat(locale, { timeZone: tz, timeZoneName: 'short' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value || ''
 
-/** The city of an address: "Riverside Dr, Austin, TX" → "Austin". */
+/**
+ * The city of an address, only when it can't be anything else: "City, ST" at the end, with or
+ * without a ZIP or postal code ("Riverside Dr, Austin, TX 78701" → "Austin"). Anything else gives
+ * nothing: addresses are typed freely, and no city is better than "Main Street time" (#210).
+ */
+const STATES = 'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR AB BC MB NB NL NS NT NU ON PE QC SK YT'.split(' ')
 export function cityOfAddress(address) {
   const parts = String(address || '').split(',').map((x) => x.trim()).filter(Boolean)
-  return parts.length >= 2 ? parts[parts.length - 2].replace(/\d+/g, '').trim() : parts[0] || ''
+  if (/^(USA?|U\.S\.A?\.?|United States( of America)?|Canada)$/i.test(parts.at(-1) || '')) parts.pop()
+  const [, state] = (parts.at(-1) || '').match(/^([A-Z]{2})(?: \d{5}(?:-\d{4})?| [A-Z]\d[A-Z] ?\d[A-Z]\d)?$/) || []
+  const city = parts.at(-2) || ''
+  return STATES.includes(state) && !/\d/.test(city) ? city : ''
 }
 
 /** "10:00 AM – 12:00 PM CT": the time where the event is held. */
 export function timeRangeIn(e) {
   const f = new Intl.DateTimeFormat(locale, { timeZone: e.tz, hour: 'numeric', minute: '2-digit' })
   return `${f.format(startOf(e))} – ${f.format(endOf(e))} ${shortZone(e.tz, startOf(e))}`
+}
+
+/**
+ * "2:00 AM – 3:00 AM GMT+8": an event held in another zone, in the member's own time. With the
+ * weekday first ("Mon, 2:00 AM…") when it falls on another day for them, like the event emails.
+ */
+export function yourTime(e) {
+  const start = startOf(e)
+  const day = (timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(start)
+  return day(e.tz) === day() ? timeRange(e) : `${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(start)}, ${timeRange(e)}`
 }
 
 /** Held somewhere else in the world than the member is? */

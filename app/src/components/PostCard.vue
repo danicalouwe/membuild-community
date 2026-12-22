@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
 import { api } from '../api.js'
 import { closePoll, commentRemoved, forgetTopicLists, justPosted, removePost, setCoursePin, setPinned, setSaved, takePost, updatePost } from '../stores/feed.js'
@@ -146,7 +146,15 @@ const background = computed(() => (props.post.background && !props.post.media.le
 const dialog = ref(null) // null | { focusComment: boolean }
 
 // Facebook-style preview under the post: the top comment and its first reply.
-const preview = computed(() => props.post.preview_comment)
+// While one of them is being answered it stays, even when a refresh brings another top comment: the
+// reply box is under it.
+const answered = shallowRef(null) // null | { preview, id }
+const preview = computed(() => {
+  const now = props.post.preview_comment
+  const held = answered.value
+  return held && ![now, ...(now?.replies || [])].some((c) => c?.id === held.id) ? held.preview : now
+})
+const hold = (c, on) => (answered.value = on ? { preview: preview.value, id: c.id } : null)
 const previewCount = computed(() => (preview.value ? 1 + preview.value.replies.length : 0))
 const moreComments = computed(() => props.post.comments_count > previewCount.value)
 let freshRead = 0
@@ -154,6 +162,7 @@ let freshRead = 0
 async function removePreview(c) {
   if (!(await askConfirm({ title: t.__('Delete this comment?', 'membuild-community'), text: t.__('Its replies go with it. This can’t be undone.', 'membuild-community'), confirm: t.__('Delete comment', 'membuild-community'), danger: true }))) return
   const isReply = c.id !== preview.value?.id
+  answered.value = null
   const putBack = commentRemoved(props.post.id, c, isReply ? 1 : 1 + (c.replies_count || 0))
   try {
     await api.deleteComment(c.id)
@@ -295,9 +304,9 @@ async function remove() {
 
     <div v-if="preview" class="preview">
       <button v-if="moreComments" class="more" @click="open(false)">{{ t.__('View more comments', 'membuild-community') }}</button>
-      <CommentItem :comment="preview" :in-course="inCourse" @reply="open(true)" @delete="removePreview" />
+      <CommentItem :key="preview.id" :comment="preview" :in-course="inCourse" @answering="hold(preview, $event)" @delete="removePreview" />
       <div v-if="preview.replies.length" class="preview-replies">
-        <CommentItem v-for="r in preview.replies" :key="r.id" :comment="r" reply :in-course="inCourse" @reply="open(true)" @delete="removePreview" />
+        <CommentItem v-for="r in preview.replies" :key="r.id" :comment="r" reply :in-course="inCourse" @answering="hold(r, $event)" @delete="removePreview" />
       </div>
     </div>
 

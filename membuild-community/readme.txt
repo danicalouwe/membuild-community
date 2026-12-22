@@ -4,7 +4,7 @@ Tags: community, social network, courses, membership, gamification
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.24.9
+Stable tag: 1.24.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -268,6 +268,23 @@ The community app is written in Vue and compiled into `assets/build/`. Its full,
 5. Community settings.
 
 == Changelog ==
+
+= 1.24.10 =
+* New: Reply opens a box right under the comment, on Home and in an opened post, with the person's name already in it. Your words stay in the box until they are sent, and leaving a half-written reply asks first.
+* Improved: pop-ups sit beside the round buttons instead of over them, and fit their words. The Settings save bar and the I'm going button on phones leave room for them too.
+* Fixed: on phones, the team's round eye button no longer covers the words you are typing.
+* Fixed: on a lesson, small tablets and phones held sideways show the chat buttons and an open chat above the lesson bar, not behind it.
+* Improved: on a phone held sideways, Course contents and the tabs scroll away, so the lesson gets the space.
+* Improved: an event's "Your time" names the day when it is a different day for you. The event's city shows only when the address is clear about it, and past events keep the date of the place.
+* Improved: a new page is read out by screen readers, which also say which reaction is yours. The menus on a chat message and a reel close with Escape and follow the arrow keys.
+* Fixed: when a save fails, a moved lesson or section, an email choice and a story reaction go back to what is saved, and the page says so.
+* Fixed: a new time for an event that was already cancelled no longer tells everyone going.
+* Fixed: the Leaderboard and Levels & points say when they didn't load, with Try again.
+* Fixed: a lesson that opens while the course is on screen opens on the next tap, without a reload, and Next lights up by itself.
+* Fixed: chat windows no longer run off a narrow screen beside New message, and a chat window that folds keeps the words you typed. The chat menu offers Block only where blocking works.
+* Fixed: in Moderation, Take it down and mute says so when only the mute failed.
+* Fixed: very long words in a text story fit its small tile.
+* For developers: the membuild_community/comment_created action has a fourth value, the member whose comment was answered (0 for a comment on the post).
 
 = 1.24.9 =
 * New: event emails (reminders and the rest) also show the event in each member's own time, when it differs from the event's. The app notes each member's time zone when they open it.

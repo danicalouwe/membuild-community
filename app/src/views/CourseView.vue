@@ -1,7 +1,8 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { mayLeaveReply } from '../lib/replyBox.js'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { pointsMayHaveChanged } from '../stores/me.js'
 import Icon from '../components/Icon.vue'
@@ -61,7 +62,20 @@ const withOutline = computed(() => tab.value === 'lesson' || tab.value === 'post
 const ownerView = computed(() => !!course.value?.can_manage && !asMember.value)
 const allLessons = computed(() => course.value?.modules.flatMap((m) => m.lessons) || [])
 const current = computed(() => allLessons.value.find((l) => l.id === lesson.value?.id))
-const nextLocked = computed(() => allLessons.value.find((l) => l.id === lesson.value?.next_id)?.locked)
+// The next lesson may open while this one is on screen: Next lights up at that minute (#218).
+const nextRow = computed(() => allLessons.value.find((l) => l.id === lesson.value?.next_id))
+const clock = ref(Date.now())
+let opening = null
+watch(() => [nextRow.value, waiting.value?.next].find((l) => l?.locked)?.unlock_at, (at) => {
+  clearTimeout(opening)
+  clock.value = Date.now()
+  const wait = at ? new Date(at) - Date.now() : 0
+  if (wait > 0 && wait < 864e5) opening = setTimeout(() => (clock.value = Date.now()), wait + 500)
+})
+onBeforeUnmount(() => clearTimeout(opening))
+// `after`: a course in order, where this lesson has to be done first.
+const stillLocked = (l) => !!l?.locked && !(l.unlock_at && !l.after && new Date(l.unlock_at) <= clock.value)
+const nextLocked = computed(() => stillLocked(nextRow.value))
 const html = computed(() => renderMarkdown(lesson.value?.content || ''))
 // Overview · Lesson · Discussion · Resources, kept in the address so a link can open a tab.
 // Without a lesson in the address, the course shows its overview.
@@ -302,6 +316,7 @@ const lockedMessage = () => {
   return t.__('This lesson is not available.', 'membuild-community')
 }
 
+const opensNow = (l) => !!l?.locked && !!l.unlock_at && new Date(l.unlock_at) <= new Date()
 const latestLesson = useLatest()
 async function loadLesson(id, how) {
   const current = latestLesson() // clicking through lessons quickly: only the last one opens
@@ -314,7 +329,14 @@ async function loadLesson(id, how) {
   // (which would refuse with a 403 that lands in the browser console).
   await courseReady
   if (!current()) return
-  const outlineLesson = allLessons.value.find((l) => l.id === id)
+  let outlineLesson = allLessons.value.find((l) => l.id === id)
+  // It opened while the course was on screen: ask for the course again instead of showing the old lock (#218).
+  if (!course.value?.lock && opensNow(outlineLesson)) {
+    const fresh = await api.course(props.courseId).then(answered).catch(() => null)
+    if (!current()) return
+    if (fresh?.id === course.value?.id) course.value = fresh
+    outlineLesson = allLessons.value.find((l) => l.id === id)
+  }
   if (course.value?.lock || outlineLesson?.locked) {
     lesson.value = null
     lessonError.value = { message: lockedMessage(), title: outlineLesson?.title }
@@ -344,7 +366,7 @@ async function loadLesson(id, how) {
 // The same lesson again after it failed to load (Continue, the Lesson tab, its row in the outline):
 // the address doesn't change, so nothing else would ask for it again.
 function retryLesson(id) {
-  if (id && Number(id) === props.lessonId && lessonError.value?.failed) loadLesson(props.lessonId, 'again')
+  if (id && Number(id) === props.lessonId && (lessonError.value?.failed || opensNow(waiting.value))) loadLesson(props.lessonId, 'again')
 }
 
 // Set before the lesson watcher runs, so a lesson opened by link waits for its outline.
@@ -491,7 +513,8 @@ function toggleModule(id) {
 /* ---------- Editing (admins) ---------- */
 
 // `part` opens the builder on one of its tabs: 'settings', 'map', or the lessons (default).
-function setEditing(on, part) {
+async function setEditing(on, part) {
+  if (!(await mayLeaveReply())) return // the editor takes the lesson's discussion away
   editing.value = on
   router.replace({ query: on ? { ...route.query, edit: 1, part: part || undefined } : {} })
 }
@@ -630,7 +653,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
             </template>
             <template v-else-if="tab === 'lesson' && waiting">
               <button class="lv-round" :title="t.__('Previous lesson', 'membuild-community')" :aria-label="t.__('Previous lesson', 'membuild-community')" :disabled="!waiting.prev" @click="open(waiting.prev.id)"><Icon name="chevronLeft" :size="22" /></button>
-              <button class="lv-round" :title="t.__('Next lesson', 'membuild-community')" :aria-label="t.__('Next lesson', 'membuild-community')" :disabled="!waiting.next || waiting.next.locked" @click="open(waiting.next.id)"><Icon name="chevronRight" :size="22" /></button>
+              <button class="lv-round" :title="t.__('Next lesson', 'membuild-community')" :aria-label="t.__('Next lesson', 'membuild-community')" :disabled="!waiting.next || stillLocked(waiting.next)" @click="open(waiting.next.id)"><Icon name="chevronRight" :size="22" /></button>
             </template>
             <button v-else-if="course.lock && unlockButton(course.lock)" class="btn btn-lg btn-dark lv-main-btn" @click="unlocking = true"><Icon name="lock" :size="18" /> {{ unlockButton(course.lock) }}</button>
             <button v-else-if="tab !== 'lesson' && startsOn" class="btn btn-lg lv-main-btn lv-starts" disabled>{{ startsLabel(false) }}</button>
@@ -1713,6 +1736,15 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
 
   .lv-dock .lv-grow {
     flex: 1;
+  }
+}
+
+/* A short screen (a phone held sideways, or zoomed in to 400%): the pinned bars left little or no
+   room for the lesson, so Course contents and the tabs scroll away with the page (#262). The
+   bottom bar with Mark Complete stays. */
+@media (max-width: 899px) and (max-height: 499px) {
+  .lv-bar {
+    position: static;
   }
 }
 </style>

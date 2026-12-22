@@ -369,6 +369,11 @@ video {
   body:has(.savebar.solo) .mvt-wrap:not(.docked) {
     bottom: calc(var(--tabbar-h) + 100px + env(safe-area-inset-bottom));
   }
+
+  /* With the keyboard up there's little room: it steps aside instead of covering the words being typed. */
+  body:has(textarea:focus, [contenteditable='true']:focus, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']):focus) .mvt-wrap:not(.docked) {
+    visibility: hidden;
+  }
 }
 
 /* Motion, shared so every page moves the same way: quick, small and calm.
@@ -925,10 +930,32 @@ h4 {
   }
 }
 
+/* Beside the round pencil and eye buttons on computers, above the eye on phones: never over them.
+   Toast.vue does the same. */
+@media (min-width: 768px) {
+  body:has(.compose, .mvt) .pop-card {
+    right: 84px;
+    bottom: 20px;
+  }
+}
+
+@media (max-width: 767px) {
+  body:has(.mvt) .pop-card {
+    bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom));
+  }
+}
+
 /* On a lesson the phone's lesson bar replaces the tabs: just above it. */
 @media (max-width: 899px) {
   body:has(.lv-dock) .pop-card {
     bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ...and above the team's eye button there too. */
+@media (max-width: 767px) {
+  body:has(.lv-dock):has(.mvt) .pop-card {
+    bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom));
   }
 }
 

@@ -26,7 +26,7 @@ class Notifications {
 
 	public static function register_hooks() {
 		add_action( 'membuild_community/reaction_changed', array( __CLASS__, 'on_reaction' ), 20, 4 );
-		add_action( 'membuild_community/comment_created', array( __CLASS__, 'on_comment' ), 20, 3 );
+		add_action( 'membuild_community/comment_created', array( __CLASS__, 'on_comment' ), 20, 4 );
 		add_action( 'membuild_community/story_reacted', array( __CLASS__, 'on_story_reaction' ), 20, 3 );
 		add_action( 'membuild_community/level_up', array( __CLASS__, 'on_level_up' ), 20, 3 );
 		add_action( 'membuild_community/post_deleted', array( __CLASS__, 'on_post_deleted' ) );
@@ -55,7 +55,7 @@ class Notifications {
 		}
 	}
 
-	public static function on_comment( $comment_id, $post_id, $actor_id ) {
+	public static function on_comment( $comment_id, $post_id, $actor_id, $answered = 0 ) {
 		global $wpdb;
 		$comment = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', Install::table( 'comments' ), $comment_id ), ARRAY_A );
 		$post    = $wpdb->get_row( $wpdb->prepare( 'SELECT id, user_id, content FROM %i WHERE id = %d', Install::table( 'posts' ), $post_id ), ARRAY_A );
@@ -66,7 +66,8 @@ class Notifications {
 		// Whoever was answered: the person mentioned in a reply, or the top-level comment's author.
 		if ( $comment['parent_id'] ) {
 			$parent    = $wpdb->get_row( $wpdb->prepare( 'SELECT id, user_id, content FROM %i WHERE id = %d', Install::table( 'comments' ), $comment['parent_id'] ), ARRAY_A );
-			$recipient = (int) $comment['reply_to_user_id'] ?: (int) ( $parent['user_id'] ?? 0 );
+			$answered  = (int) $answered === (int) $actor_id ? 0 : (int) $answered;
+			$recipient = (int) $comment['reply_to_user_id'] ?: ( $answered ?: (int) ( $parent['user_id'] ?? 0 ) );
 			if ( $parent && $recipient ) {
 				// comment_id: the newest reply, so the alert opens the post on it, replies unfolded.
 				self::notify( $recipient, 'comment_reply', 'comment', (int) $parent['id'], (int) $post['id'], $actor_id, array( 'snippet' => self::snippet( $comment['content'] ), 'comment_id' => (int) $comment['id'] ) );

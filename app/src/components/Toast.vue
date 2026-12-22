@@ -45,9 +45,10 @@ function act() {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: max-content; /* as wide as its words, up to max-width; longer words wrap beside the button (#256) */
   max-width: calc(100vw - 32px);
   padding: 12px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-2xl); /* a pill on one line, a tidy box on two */
   background: var(--text);
   color: var(--surface);
   font-weight: 650;
@@ -63,13 +64,26 @@ function act() {
     right: 24px;
     bottom: 24px;
     left: auto;
-    max-width: 420px;
+    max-width: min(560px, calc(100vw - 120px)); /* wide enough for its words and button on one line */
     transform: none;
+  }
+
+  /* Beside the round pencil and eye buttons, not over them. */
+  body:has(.compose, .mvt) .toast {
+    right: 84px;
+    bottom: 20px;
   }
 
   .toast-enter-from,
   .toast-leave-to {
     transform: translateY(16px);
+  }
+}
+
+/* The team's round eye button sits in the corner on phones; the toast shows above it, not over it. */
+@media (max-width: 767px) {
+  body:has(.mvt) .toast {
+    bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom));
   }
 }
 
@@ -80,10 +94,16 @@ function act() {
   }
 }
 
+/* ...and above the eye button there too. */
+@media (max-width: 767px) {
+  body:has(.lv-dock):has(.mvt) .toast {
+    bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom));
+  }
+}
+
 .toast.has {
-  gap: 12px;
-  padding: 10px 10px 10px 20px;
-  white-space: nowrap;
+  gap: 8px;
+  padding: 8px 8px 8px 20px;
   cursor: default;
 }
 
@@ -91,8 +111,17 @@ function act() {
   flex: none;
 }
 
+/* A very long name breaks instead of pushing the button out. */
+.msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .act {
   display: inline-flex;
+  margin-left: 8px; /* the words get more room than the button and its close */
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   height: 44px;
   padding: 0 18px;
@@ -105,6 +134,7 @@ function act() {
 
 .x {
   display: grid;
+  flex: none;
   place-items: center;
   width: 40px;
   height: 40px;
@@ -120,12 +150,13 @@ function act() {
 
 @media (max-width: 600px) {
   .toast.has {
-    gap: 10px;
+    gap: 8px;
     padding: 8px 8px 8px 16px;
   }
 
   .act {
     height: 40px;
+    margin-left: 2px;
     padding: 0 14px;
   }
 

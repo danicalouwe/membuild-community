@@ -207,6 +207,18 @@ export function commentRemoved(postId, comment, removed) {
   }
 }
 
+/** A reply was saved: the post's count, and its card's preview when it's under the comment shown there. */
+export function replyAdded(postId, reply) {
+  updatePost(postId, (p) => {
+    const pc = p.preview_comment
+    const patch = { comments_count: p.comments_count + 1 }
+    if (pc?.id === reply.parent_id && !pc.replies?.some((r) => r.id === reply.id)) {
+      patch.preview_comment = { ...pc, replies: [...(pc.replies || []), reply], replies_count: (pc.replies_count || 0) + 1 }
+    }
+    return patch
+  })
+}
+
 /**
  * Posts shown on their own page (an event), outside any list, still get
  * every update. A page registers its post while it's open.

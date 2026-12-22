@@ -2,7 +2,7 @@
 import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cfg } from '../config.js'
 import { stories, loadStories } from '../stores/stories.js'
-import { storyBg } from '../lib/postStyle.js'
+import { storyBg, tileWords } from '../lib/postStyle.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import { t } from '../lib/i18n.js'
@@ -94,7 +94,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', update))
           <img v-else-if="s.kind === 'video' && s.poster" class="poster" :src="s.poster" alt="" loading="lazy" decoding="async" />
           <!-- No cover picture: the video shows its own first moment instead of a black tile. -->
           <video v-if="s.kind === 'video'" class="poster hover-video" :class="{ shown: !s.poster }" :src="s.poster ? s.url : `${s.url}#t=0.5`" muted playsinline loop :preload="s.poster ? 'none' : 'metadata'" />
-          <span v-else-if="s.kind === 'text'" class="poster text" :style="storyBg(s.background)">{{ s.text }}</span>
+          <span v-else-if="s.kind === 'text'" class="poster text" :style="[storyBg(s.background), tileWords(s.text)]">{{ s.text }}</span>
         </template>
         <span class="ring" :class="{ unseen: g.has_unseen || g.is_me }"><Avatar :user="g.author" :size="36" /></span>
         <span class="name">{{ g.is_me ? t.__('Your story', 'membuild-community') : g.author.name }}</span>
@@ -157,10 +157,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', update))
   place-items: center;
   padding: 12px;
   color: var(--on-color);
-  font-size: var(--fs-2xs);
+  font-size: calc(var(--fs-2xs) * var(--word, 1));
   font-weight: 750;
   text-align: center;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .hover-video {

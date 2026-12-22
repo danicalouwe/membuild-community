@@ -37,10 +37,19 @@ export function openChat(thread) {
   const existing = dock.chats.find((c) => c.id === thread.id)
   const chat = existing || { id: thread.id, title: thread.title, type: thread.type, others: thread.others || [], minimized: false }
   dock.chats = [{ ...chat, minimized: false }, ...dock.chats.filter((c) => c.id !== thread.id)].slice(0, MAX_HEADS)
-  // Too many expanded windows: the oldest ones fold into heads.
-  let shown = 0
-  for (const c of dock.chats) if (!c.minimized && ++shown > MAX_OPEN) c.minimized = true
+  fold()
 }
+
+// Too many expanded windows, or no room for them beside New message: the oldest ones fold into heads (#204).
+const WINDOW = 348 // a window and the gap beside it (ChatDock.vue)
+const RAIL = 70 // the round heads and their margins
+function fold() {
+  const room = dock.composing ? Math.max(0, Math.floor((window.innerWidth - RAIL) / WINDOW) - 1) : MAX_OPEN
+  let shown = 0
+  for (const c of dock.chats) if (!c.minimized && ++shown > Math.min(MAX_OPEN, room)) c.minimized = true
+}
+watch(() => dock.composing, (on) => on && fold(), { flush: 'sync' })
+window.addEventListener('resize', () => dock.composing && fold())
 
 export function minimizeChat(id) {
   const c = dock.chats.find((x) => x.id === id)

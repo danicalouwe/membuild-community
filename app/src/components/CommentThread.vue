@@ -1,18 +1,15 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
 import { answered, api } from '../api.js'
 import { cfg } from '../config.js'
 import { commentRemoved, updatePost } from '../stores/feed.js'
 import { pointsMayHaveChanged } from '../stores/me.js'
-import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
+import CommentBox from './CommentBox.vue'
 import CommentItem from './CommentItem.vue'
-import ReactionPicker from './ReactionPicker.vue'
-const GifPicker = defineAsyncComponent(() => import('./GifPicker.vue'))
-import { startAttachment, startGif } from '../lib/attachments.js'
-import { giphyOn } from '../lib/giphy.js'
-import { around, t } from '../lib/i18n.js'
+import { t } from '../lib/i18n.js'
+import { mayLeaveReply } from '../lib/replyBox.js'
 import { useLatest } from '../lib/useLatest.js'
 import { useMenu } from '../lib/useMenu.js'
 import { showToast } from '../lib/toast.js'
@@ -27,68 +24,14 @@ const props = defineProps({
 const SORTS = { relevant: t.__('Most relevant', 'membuild-community'), newest: t.__('Newest', 'membuild-community') }
 const sort = ref('relevant')
 const { open: sortOpen, root: sortRoot, trigger: sortTrigger, list: sortList, toggle: toggleSort, close: closeSort, onKeydown: onSortKey } = useMenu()
+const root = ref(null)
 const items = ref([])
 const page = ref(1)
 const hasMore = ref(false)
 const loading = ref(true)
-const draft = ref('')
-const replyTarget = ref(null) // comment being answered
-const input = ref(null)
-const photo = ref(null) // one photo per comment, uploading while you type
-const photoInput = ref(null)
-const showEmoji = ref(false)
-// The emoji button opens the floating emoji panel (search, categories), anchored to it.
-const emojiBtn = ref(null)
-function toggleEmoji(e) {
-  emojiBtn.value = e.currentTarget
-  showEmoji.value = !showEmoji.value
-}
-const emojiWrap = ref(null)
+const box = ref(null) // the box for a new comment, pinned to the bottom
+const placeholder = /* translators: %s: the name of the person writing the comment */ t.sprintf(t.__('Comment as %s', 'membuild-community'), cfg.user.name)
 let tempId = 0
-
-const replyingTo = computed(() => around(/* translators: %s: the name of the person being replied to */ t.__('Replying to %s', 'membuild-community')))
-const placeholder = computed(() =>
-  replyTarget.value
-    ? /* translators: %s: the name of the person being replied to */
-      t.sprintf(t.__('Reply to %s…', 'membuild-community'), replyTarget.value.author?.name)
-    : /* translators: %s: the name of the person writing the comment */
-      t.sprintf(t.__('Comment as %s', 'membuild-community'), cfg.user.name),
-)
-
-const canSend = computed(() => (draft.value.trim() || photo.value) && photo.value?.status !== 'working' && photo.value?.status !== 'error')
-
-function pickPhoto(e) {
-  const file = e.target.files[0]
-  e.target.value = ''
-  if (!file?.type.startsWith('image/')) return
-  photo.value?.cancel()
-  photo.value = startAttachment(file)
-  nextTick(() => input.value?.focus())
-}
-
-const showGifs = ref(false)
-function addGif(gif) {
-  photo.value?.cancel()
-  photo.value = startGif(gif)
-  nextTick(() => input.value?.focus())
-}
-
-function removePhoto() {
-  photo.value?.cancel()
-  photo.value = null
-}
-
-// Emoji go in where the cursor is, like typing them.
-function insertEmoji(e) {
-  const el = input.value
-  const at = el ? el.selectionStart : draft.value.length
-  draft.value = draft.value.slice(0, at) + e + draft.value.slice(el ? el.selectionEnd : at)
-  nextTick(() => {
-    el?.focus()
-    el?.setSelectionRange(at + e.length, at + e.length)
-  })
-}
-
 
 // Each top-level comment carries its own (collapsed) reply list.
 const withThread = (c) => reactive({ ...c, replies: c.replies || [], showReplies: false, repliesLoaded: false })
@@ -121,16 +64,16 @@ async function load(reset = true) {
   }
 }
 
-function setSort(key) {
+async function setSort(key) {
   closeSort()
-  if (sort.value === key) return
+  if (sort.value === key || !(await mayLeaveReply(root.value))) return
   sort.value = key
   load(true)
 }
 
 onMounted(async () => {
   await load(true)
-  if (props.autofocus) nextTick(() => input.value?.focus())
+  if (props.autofocus) nextTick(() => box.value?.focus())
   if (props.highlight) reveal(props.highlight)
 })
 
@@ -161,6 +104,7 @@ async function loadReplies(c) {
 }
 
 async function toggleReplies(c) {
+  if (c.showReplies && !(await mayLeaveReply(root.value.querySelector(`#replies-${c.id}`)))) return // one of them is being answered
   c.showReplies = !c.showReplies
   if (c.showReplies && !c.repliesLoaded) {
     try {
@@ -172,34 +116,27 @@ async function toggleReplies(c) {
   }
 }
 
-function startReply(target) {
-  replyTarget.value = target
-  nextTick(() => input.value?.focus())
+// A reply written in the box under a comment (ReplyBox) was saved: it joins that comment's thread.
+function addReply(top, saved) {
+  if (!top.replies.some((r) => r.id === saved.id)) {
+    top.replies.push(saved)
+    top.replies_count++
+  }
+  top.showReplies = true
+  // Answered without opening "View replies" first: the earlier ones come in too.
+  if (!top.repliesLoaded && top.replies_count > top.replies.length) loadReplies(top).catch((err) => showToast(err.message))
 }
 
-function topLevelOf(target) {
-  return target.parent_id ? items.value.find((c) => c.id === target.parent_id) : target
-}
-
-// The comment appears straight away and is swapped for the saved one when the server answers.
-async function send() {
-  const content = draft.value.trim()
-  if (!canSend.value) return
-  const pic = photo.value
-  const target = replyTarget.value
-  const top = target ? topLevelOf(target) : null
-  draft.value = ''
-  photo.value = null
-  showEmoji.value = false
-  replyTarget.value = null
-
-  const temp = reactive({
+// A new comment appears straight away and is swapped for the saved one when the server answers.
+async function send({ content, pic }) {
+  box.value.clear()
+  const row = withThread({
     id: `tmp-${++tempId}`,
     content,
     image: pic ? { url: pic.previewUrl, width: pic.width, height: pic.height } : null,
     author: cfg.user,
-    reply_to: target ? target.author : null,
-    parent_id: top?.id || 0,
+    reply_to: null,
+    parent_id: 0,
     created_at: new Date().toISOString(),
     reactions_count: 0,
     replies_count: 0,
@@ -207,41 +144,19 @@ async function send() {
     my_reaction: null,
     pending: true,
   })
-
-  // What the list shows: a reply is the temporary comment itself, a new comment is its copy with a thread.
-  const row = top ? temp : withThread(temp)
-  if (top) {
-    top.replies.push(temp)
-    top.showReplies = true
-    top.replies_count++
-  } else {
-    items.value.unshift(row)
-  }
+  items.value.unshift(row)
   updatePost(props.post.id, (p) => ({ comments_count: p.comments_count + 1 }))
 
   try {
     if (pic) await pic.promise
     if (pic && pic.status !== 'done') throw new Error(pic.error || t.__('The photo failed to upload.', 'membuild-community'))
-    const saved = await api.createComment(props.post.id, content, {
-      parentId: target?.id,
-      replyToUserId: target?.author?.id,
-      mediaId: pic?.media.id,
-    })
+    const saved = await api.createComment(props.post.id, content, { mediaId: pic?.media.id })
     // The temporary comment may be gone (the list was reloaded meanwhile): then the saved one is added.
     // A list loaded meanwhile may already have the saved one: then only the temporary one goes.
-    if (top) {
-      const there = top.replies.some((r) => r.id === saved.id)
-      const at = top.replies.indexOf(temp)
-      if (at !== -1) top.replies.splice(at, 1, ...(there ? [] : [saved]))
-      else if (!there) top.replies.push(saved)
-      // Answered without opening "View replies" first: the earlier ones come in too.
-      if (!top.repliesLoaded && top.replies_count > top.replies.length) loadReplies(top).catch((err) => showToast(err.message))
-    } else {
-      const there = items.value.some((c) => c.id === saved.id)
-      const at = items.value.findIndex((c) => c.id === temp.id)
-      if (at !== -1) items.value.splice(at, 1, ...(there ? [] : [withThread(saved)]))
-      else if (!there) items.value.unshift(withThread(saved))
-    }
+    const there = items.value.some((c) => c.id === saved.id)
+    const at = items.value.findIndex((c) => c.id === row.id)
+    if (at !== -1) items.value.splice(at, 1, ...(there ? [] : [withThread(saved)]))
+    else if (!there) items.value.unshift(withThread(saved))
     pic?.release()
     pointsMayHaveChanged()
   } catch (err) {
@@ -251,14 +166,15 @@ async function send() {
   }
 }
 
+const topLevelOf = (c) => (c.parent_id ? items.value.find((x) => x.id === c.parent_id) : c)
+
 async function remove(c) {
   if (!(await askConfirm({ title: t.__('Delete this comment?', 'membuild-community'), text: t.__('Its replies go with it. This can’t be undone.', 'membuild-community'), confirm: t.__('Delete comment', 'membuild-community'), danger: true }))) return
   const top = topLevelOf(c)
   const isReply = !!(c.parent_id && top)
   // What it looked like before, to put back if the server refuses.
   const before = isReply ? { replies: top.replies, count: top.replies_count } : { at: items.value.indexOf(c) }
-  // A reply that was never sent isn't in the post's count, so it doesn't come off it either.
-  const removed = isReply ? 1 : 1 + (c.replies_count || 0) - (c.replies || []).filter((r) => r.failed).length
+  const removed = isReply ? 1 : 1 + (c.replies_count || 0)
   if (isReply) {
     top.replies = top.replies.filter((r) => r !== c)
     top.replies_count = Math.max(0, top.replies_count - 1)
@@ -281,16 +197,6 @@ async function remove(c) {
   }
 }
 
-function onKey(e) {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-    e.preventDefault()
-    send()
-  } else if (e.key === 'Escape' && replyTarget.value) {
-    e.stopPropagation()
-    replyTarget.value = null
-  }
-}
-
 // Best answer (course posts): it moves to the top, and only one can be chosen.
 async function toggleBest(c) {
   const on = !c.best
@@ -304,12 +210,12 @@ async function toggleBest(c) {
   }
 }
 
-defineExpose({ focus: () => input.value?.focus() })
+defineExpose({ focus: () => box.value?.focus() })
 const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t._n('View %d reply', 'View %d replies', n, 'membuild-community'), n)
 </script>
 
 <template>
-  <div class="thread" :class="{ dark }">
+  <div ref="root" class="thread" :class="{ dark }">
     <div :ref="sortRoot" class="sort">
       <button :ref="sortTrigger" class="sort-btn tap-44" aria-haspopup="menu" :aria-expanded="sortOpen" @click="toggleSort">
         {{ SORTS[sort] }} <Icon name="chevronDown" :size="16" />
@@ -334,14 +240,14 @@ const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t.
     <p v-else-if="!items.length" class="empty">{{ t.__('No comments yet. Be the first to comment.', 'membuild-community') }}</p>
 
     <div v-for="c in items" :key="c.id" class="item">
-      <CommentItem :comment="c" :can-choose-best="!!post.can_choose_best" :in-course="!!post.course" :highlight="flash === c.id" @reply="startReply" @delete="remove" @best="toggleBest" />
+      <CommentItem :comment="c" :can-choose-best="!!post.can_choose_best" :in-course="!!post.course" :highlight="flash === c.id" @replied="addReply(c, $event)" @delete="remove" @best="toggleBest" />
 
-      <div v-if="c.replies_count || c.replies.length" class="replies">
+      <div v-if="c.replies_count || c.replies.length" :id="`replies-${c.id}`" class="replies">
         <button v-if="!c.showReplies" class="view-replies" @click="toggleReplies(c)">
           <Icon name="chevronDown" :size="16" /> {{ viewReplies(c.replies_count) }}
         </button>
         <template v-else>
-          <CommentItem v-for="r in c.replies" :key="r.id" :comment="r" reply :in-course="!!post.course" :highlight="flash === r.id" @reply="startReply" @delete="remove" />
+          <CommentItem v-for="r in c.replies" :key="r.id" :comment="r" reply :in-course="!!post.course" :highlight="flash === r.id" @replied="addReply(c, $event)" @delete="remove" />
           <button class="view-replies" @click="toggleReplies(c)">{{ t.__('Hide replies', 'membuild-community') }}</button>
         </template>
       </div>
@@ -350,45 +256,9 @@ const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t.
     <button v-if="hasMore" class="more" :disabled="loading" @click="load(false)">{{ t.__('View more comments', 'membuild-community') }}</button>
 
     <p v-if="cfg.community.restriction" class="composer muted-note">{{ t.__("You're muted, so you can't comment right now.", 'membuild-community') }}</p>
-    <form v-else class="composer" @submit.prevent="send">
-      <div v-if="replyTarget" class="replying">
-        {{ replyingTo[0] }}<strong>{{ replyTarget.author?.name }}</strong>{{ replyingTo[1] }}
-        <button type="button" :aria-label="t.__('Cancel reply', 'membuild-community')" @click="replyTarget = null"><Icon name="close" :size="14" /></button>
-      </div>
-      <div class="row">
-        <Avatar :user="cfg.user" :size="32" />
-        <div class="field">
-          <textarea
-            v-auto-grow
-            ref="input"
-            v-model="draft"
-            rows="1"
-            :placeholder="placeholder"
-            :aria-label="t.__('Write a comment', 'membuild-community')"
-            @keydown="onKey"
-          />
-          <div v-if="photo" class="photo">
-            <img :src="photo.previewUrl" alt="" />
-            <i v-if="photo.status === 'working'" class="bar" :style="{ transform: `scaleX(${photo.progress})` }" />
-            <button type="button" :aria-label="t.__('Remove photo', 'membuild-community')" @click="removePhoto"><Icon name="close" :size="14" /></button>
-            <small v-if="photo.status === 'error'" class="photo-err">{{ photo.error }}</small>
-          </div>
-          <div class="tools">
-            <div ref="emojiWrap" class="emoji-wrap">
-              <button type="button" class="tool" :class="{ on: showEmoji }" :aria-label="t.__('Insert an emoji', 'membuild-community')" :title="t.__('Emoji', 'membuild-community')" :aria-expanded="showEmoji" @click="toggleEmoji">
-                <Icon name="smile" :size="20" />
-              </button>
-              <ReactionPicker v-if="showEmoji && emojiBtn" mode="emoji" side="center" :anchor="emojiBtn.getBoundingClientRect()" :ignore="emojiBtn" @pick="insertEmoji" @close="showEmoji = false" />
-            </div>
-            <button type="button" class="tool" :aria-label="t.__('Attach a photo', 'membuild-community')" :title="t.__('Photo', 'membuild-community')" @click="photoInput.click()"><Icon name="camera" :size="20" /></button>
-            <input ref="photoInput" class="sr-only" type="file" tabindex="-1" aria-hidden="true" accept="image/*" @change="pickPhoto" />
-            <button v-if="giphyOn()" type="button" class="tool" :aria-label="t.__('Add a GIF', 'membuild-community')" :title="t.__('GIF', 'membuild-community')" @click="showGifs = true"><span class="gif-badge" aria-hidden="true"><b>GIF</b></span></button>
-            <GifPicker v-if="showGifs" @pick="addGif" @close="showGifs = false" />
-            <button type="submit" class="send" :disabled="!canSend" :aria-label="t.__('Send', 'membuild-community')"><Icon name="send" :size="18" /></button>
-          </div>
-        </div>
-      </div>
-    </form>
+    <div v-else class="composer">
+      <CommentBox ref="box" :label="t.__('Write a comment', 'membuild-community')" :placeholder="placeholder" @send="send" />
+    </div>
   </div>
 </template>
 
@@ -494,169 +364,9 @@ const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t.
   text-align: center;
 }
 
-.replying {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 8px 42px;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-
-.replying button {
-  display: grid;
-  place-items: center;
-  color: var(--text-3);
-}
-
-.row {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-
-/* Facebook's comment box: the text on top, a row of tools underneath. */
-.field {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-2);
-  border-radius: var(--radius-xl);
-  padding: 2px 6px 4px 14px;
-}
-
 .retry {
   color: var(--accent-text);
   font-weight: 650;
-}
-
-.field textarea {
-  width: 100%;
-  resize: none;
-  border: 0;
-  background: transparent;
-  min-height: 36px;
-  max-height: 140px;
-  padding: 9px 8px 2px 0;
-  field-sizing: content;
-}
-
-.tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: -8px;
-}
-
-.tool {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  color: var(--text-3);
-}
-
-.tool:hover,
-.tool.on {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text-2);
-}
-
-.emoji-wrap {
-  position: relative;
-}
-
-.emoji-pop {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 6px);
-  z-index: 10;
-}
-
-.photo {
-  position: relative;
-  align-self: flex-start;
-  margin: 6px 0 4px;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.photo img {
-  display: block;
-  max-width: 160px;
-  max-height: 120px;
-  object-fit: cover;
-}
-
-.photo .bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--accent);
-  transform-origin: left;
-}
-
-.photo button {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--scrim) 60%, transparent);
-  color: var(--on-color);
-}
-
-.photo-err {
-  display: block;
-  min-height: 32px;
-  padding: 4px 34px 4px 6px; /* clear of the x */
-  color: var(--danger-text);
-  font-size: var(--fs-xs);
-}
-
-.field textarea:focus {
-  outline: none;
-}
-
-/* The textarea has no box of its own, so the rounded field shows focus. */
-.field:focus-within {
-  box-shadow: 0 0 0 1.5px var(--accent);
-}
-
-.send {
-  margin-left: auto;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  color: var(--accent-text);
-}
-
-.send:disabled {
-  color: var(--text-3);
-}
-
-/* Room to tap on phones (#53): Emoji, Photo, GIF and Send are 44px buttons, edge to edge, so a
-   tap between two still hits one of them. Icons keep their size and their place in the box. */
-@media (max-width: 767px) {
-  .tools {
-    gap: 0;
-    margin-left: -14px;
-    margin-right: -4px;
-  }
-
-  .tool,
-  .send {
-    width: 44px;
-    height: 44px;
-  }
 }
 
 /* Reels comment sheet */
@@ -667,5 +377,8 @@ const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t.
   --text: var(--player-text);
   --text-2: #b9b9c0;
   --text-3: #8e8e96;
+  /* The panel is dark in light mode too: the main colour's tint and words, made for a dark page. */
+  --accent-soft: color-mix(in srgb, var(--accent) 22%, var(--player-surface));
+  --accent-text: color-mix(in srgb, var(--accent) 45%, var(--on-color));
 }
 </style>

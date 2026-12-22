@@ -12,7 +12,7 @@ import { startAttachment, startGif } from '../lib/attachments.js'
 import { giphyOn } from '../lib/giphy.js'
 import { emojiFor } from '../lib/reactions.js'
 import ReactionPicker from './ReactionPicker.vue'
-import { storyBg } from '../lib/postStyle.js'
+import { storyBg, tileWords } from '../lib/postStyle.js'
 import { sharedIn } from '../lib/links.js'
 
 // The message's text once its community link became a card: the URL comes out, the words stay.
@@ -60,6 +60,9 @@ function toggleEmoji(e) {
 }
 const menuFor = ref(null) // message id with the reaction pill open
 const moreFor = ref(null) // message id with the ⋮ menu open
+const { open: more, root: moreRoot, trigger: moreTrigger, list: moreList, toggle: toggleMore, close: closeMore, onKeydown: onMoreKey } = useMenu()
+// At once (sync): a late reset would wipe the message just picked when one menu closes for another's (#214).
+watch(more, (o) => !o && (moreFor.value = null), { flush: 'sync' })
 const reactAt = ref(null) // the open picker's anchor: { rect, side }
 const { open: headerMenu, root: headerMenuRoot, trigger: headerMenuTrigger, list: headerMenuList, toggle: toggleHeaderMenu, close: closeHeaderMenu, onKeydown: onHeaderMenuKey } = useMenu()
 const error = ref('')
@@ -287,11 +290,12 @@ function markRead() {
 }
 
 // "Not sent" bubbles live only in this view, so leaving keeps their words for when the chat opens again.
-// So do words that came back to the box from a failed send, which a draft typed and left doesn't get.
+// So do words that came back to the box from a failed send, and in a docked window anything typed: opening New
+// message or another chat folds it without asking.
 function keepFailed(thread) {
   for (const m of items.value) if (m.failed && m.outgoing) keepUnsent(m.outgoing.thread, m.outgoing)
   const content = draft.value.trim()
-  if (boxReturned && (content || photos.value.length)) {
+  if ((boxReturned || props.docked) && (content || photos.value.length)) {
     const pics = photos.value
     keepUnsent(thread, { thread, content, pics, reply: replyTo.value, key: sameAsReturned(content, pics) ? returned.key : undefined })
     draft.value = ''
@@ -516,7 +520,7 @@ function insertEmoji(e) {
 
 // The picker floats above the page (see ReactionPicker), anchored to the message's bubble.
 function openReactions(m, e) {
-  moreFor.value = null
+  closeMore({ focus: false })
   if (menuFor.value === m.id) return closeReactions()
   const bubble = e?.currentTarget?.closest('.bubble-row')?.querySelector('.bubble-wrap')
   reactAt.value = bubble ? { rect: bubble.getBoundingClientRect(), side: m.mine ? 'end' : 'start' } : null
@@ -527,9 +531,11 @@ function closeReactions() {
   reactAt.value = null
 }
 
-function openMore(m) {
+function openMore(m, e) {
   menuFor.value = null
-  moreFor.value = moreFor.value === m.id ? null : m.id
+  if (more.value && moreFor.value !== m.id) closeMore({ focus: false })
+  moreFor.value = m.id
+  setTimeout(() => toggleMore(e))
 }
 
 async function react(m, type) {
@@ -553,7 +559,7 @@ function startReply(m) {
 
 async function unsend(m) {
   menuFor.value = null
-  moreFor.value = null
+  closeMore()
   if (!(await askConfirm({ title: t.__('Unsend this message for everyone?', 'membuild-community'), text: t.__('It disappears from the chat for everyone in it.', 'membuild-community'), confirm: t.__('Unsend', 'membuild-community'), danger: true }))) return
   try {
     Object.assign(m, await api.unsend(m.id))
@@ -602,6 +608,8 @@ watch(() => messages.blocksChanged, async () => {
   if (c && alive && id === props.threadId) chat.value = c
 })
 
+// Not offered where it would be refused: with or as an admin or moderator.
+const canBlock = computed(() => !!chat.value?.can_block && !chat.value.blocked_by_me)
 // Blocking from a one-on-one chat, as in Messenger: the chat stays readable, but nobody can add to it.
 async function blockOther() {
   closeHeaderMenu()
@@ -675,7 +683,7 @@ const replyingTo = (name) => t.sprintf(/* translators: %s: the name of the perso
             <template v-else-if="others[0]">
               <RouterLink role="menuitem" :to="{ name: 'member', params: { id: others[0].id } }" @click="closeHeaderMenu"><Icon name="user" :size="20" /> {{ t.__('View profile', 'membuild-community') }}</RouterLink>
               <button role="menuitem" @click="toggleMute"><Icon :name="chat.muted ? 'bell' : 'bellOff'" :size="20" /> {{ chat.muted ? t.__('Unmute this chat', 'membuild-community') : t.__('Mute this chat', 'membuild-community') }}</button>
-              <hr v-if="!chat.blocked_by_me" class="sep" /><button v-if="!chat.blocked_by_me" role="menuitem" class="danger" @click="blockOther"><Icon name="block" :size="20" /> {{ t.__('Block', 'membuild-community') }}</button>
+              <hr v-if="canBlock" class="sep" /><button v-if="canBlock" role="menuitem" class="danger" @click="blockOther"><Icon name="block" :size="20" /> {{ t.__('Block', 'membuild-community') }}</button>
             </template>
           </div>
         </div>
@@ -726,14 +734,14 @@ const replyingTo = (name) => t.sprintf(/* translators: %s: the name of the perso
             <template v-else>
               <RouterLink role="menuitem" :to="{ name: 'member', params: { id: others[0].id } }" @click="closeHeaderMenu"><Icon name="user" :size="20" /> {{ t.__('View profile', 'membuild-community') }}</RouterLink>
               <button role="menuitem" @click="toggleMute"><Icon :name="chat.muted ? 'bell' : 'bellOff'" :size="20" /> {{ chat.muted ? t.__('Unmute this chat', 'membuild-community') : t.__('Mute this chat', 'membuild-community') }}</button>
-              <hr v-if="!chat.blocked_by_me" class="sep" /><button v-if="!chat.blocked_by_me" role="menuitem" class="danger" @click="blockOther"><Icon name="block" :size="20" /> {{ t.__('Block', 'membuild-community') }}</button>
+              <hr v-if="canBlock" class="sep" /><button v-if="canBlock" role="menuitem" class="danger" @click="blockOther"><Icon name="block" :size="20" /> {{ t.__('Block', 'membuild-community') }}</button>
             </template>
           </div>
         </div>
       </template>
     </header>
 
-    <div ref="scroller" class="scroll" @wheel.passive="unpin" @touchstart.passive="unpin" @mousedown="unpin" @keydown="unpin" @scroll.passive="onScroll" @click="menuFor = null; moreFor = null">
+    <div ref="scroller" class="scroll" @wheel.passive="unpin" @touchstart.passive="unpin" @mousedown="unpin" @keydown="unpin" @scroll.passive="onScroll" @click="menuFor = null">
       <p v-if="error" class="state">{{ error }}</p>
       <div v-else-if="!chat" class="state"><div class="spinner" role="status" :aria-label="t.__('Loading', 'membuild-community')" /></div>
       <template v-else>
@@ -761,7 +769,7 @@ const replyingTo = (name) => t.sprintf(/* translators: %s: the name of the perso
               <div v-if="row.m.story" class="story-card">
                 <span class="story-thumb" :style="row.m.story.thumb ? null : storyBg(row.m.story.background)">
                   <img v-if="row.m.story.thumb" :src="row.m.story.thumb" alt="" />
-                  <small v-else>{{ row.m.story.text }}</small>
+                  <small v-else :style="tileWords(row.m.story.text)">{{ row.m.story.text }}</small>
                 </span>
                 <span class="story-label">{{ row.m.mine ? t.__('You replied to their story', 'membuild-community') : t.__('Replied to your story', 'membuild-community') }}</span>
               </div>
@@ -784,9 +792,9 @@ const replyingTo = (name) => t.sprintf(/* translators: %s: the name of the perso
                 <div v-if="!row.m.unsent && !row.m.pending && !row.m.failed" class="actions" :class="{ open: menuFor === row.m.id || moreFor === row.m.id }">
                   <button class="tap-44" :class="{ on: menuFor === row.m.id }" :aria-label="t.__('React', 'membuild-community')" :aria-expanded="menuFor === row.m.id" @click.stop="openReactions(row.m, $event)"><Icon name="smile" :size="17" /></button>
                   <button class="tap-44" :aria-label="t.__('Reply', 'membuild-community')" @click.stop="startReply(row.m)"><Icon name="share" :size="16" class="flip" /></button>
-                  <span v-if="row.m.mine" class="more-wrap">
-                    <button class="tap-44" :class="{ on: moreFor === row.m.id }" :aria-label="t.__('More', 'membuild-community')" :aria-expanded="moreFor === row.m.id" @click.stop="openMore(row.m)"><Icon name="more" :size="18" class="vertical" /></button>
-                    <span v-if="moreFor === row.m.id" class="more-menu card" role="menu" @click.stop>
+                  <span v-if="row.m.mine" :ref="(el) => moreFor === row.m.id && moreRoot(el)" class="more-wrap">
+                    <button :ref="(el) => moreFor === row.m.id && moreTrigger(el)" class="tap-44" :class="{ on: more && moreFor === row.m.id }" :aria-label="t.__('More', 'membuild-community')" aria-haspopup="menu" :aria-expanded="more && moreFor === row.m.id" @click.stop="openMore(row.m, $event)"><Icon name="more" :size="18" class="vertical" /></button>
+                    <span v-if="more && moreFor === row.m.id" :ref="moreList" class="more-menu card" role="menu" @click.stop @keydown="onMoreKey">
                       <button role="menuitem" @click="unsend(row.m)"><Icon name="trash" :size="16" /> {{ t.__('Unsend', 'membuild-community') }}</button>
                     </span>
                   </span>
@@ -1506,11 +1514,13 @@ const replyingTo = (name) => t.sprintf(/* translators: %s: the name of the perso
 }
 
 .story-thumb small {
+  max-width: 100%;
   padding: 6px;
   color: var(--on-color);
-  font-size: var(--fs-3xs);
+  font-size: calc(var(--fs-3xs) * var(--word, 1));
   font-weight: 700;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .story-label {

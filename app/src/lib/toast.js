@@ -1,4 +1,4 @@
-import { reactive, watch } from 'vue'
+import { nextTick, reactive, watch } from 'vue'
 import { celebrating } from './popups.js'
 
 /**
@@ -29,6 +29,13 @@ watch(celebrating, (busy) => {
     showToast(...next)
   }
 })
+
+/** Say it in a toast only when the page's own message (el) is out of sight, so it isn't said twice. */
+export async function showToastUnlessSeen(el, message) {
+  await nextTick()
+  const box = el()?.getBoundingClientRect()
+  if (!box || box.top < 56 || box.bottom > window.innerHeight - 72) showToast(message) // under the top or tab bar counts as out of sight
+}
 
 export function hideToast() {
   clearTimeout(timer)

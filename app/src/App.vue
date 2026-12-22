@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { answered, api } from './api.js'
 import { cfg, feature, initialsOf } from './config.js'
 import { startApp } from './lib/pwa.js'
-import { tabs } from './router.js'
+import { pageName, tabs } from './router.js'
 import Icon from './components/Icon.vue'
 import Avatar from './components/Avatar.vue'
 import HeaderActions from './components/HeaderActions.vue'
@@ -28,7 +28,8 @@ import { t, locale } from './lib/i18n.js'
 import { useLatest } from './lib/useLatest.js'
 import { video } from './lib/videoDock.js'
 import { watchSettle } from './lib/settle.js'
-import { dialogJustClosed } from './lib/layers.js'
+import { watchReplyBox } from './lib/replyBox.js'
+import { dialogJustClosed, hasLayers } from './lib/layers.js'
 import { REOPEN_ANYWHERE, useFailedPosts } from './lib/failedPosts.js'
 
 const PostDialog = defineAsyncComponent(() => import('./components/PostDialog.vue'))
@@ -190,6 +191,17 @@ useFailedPosts({ event: REOPEN_ANYWHERE, show: (draft) => (failedPost.value = dr
 function skipToMain() {
   document.getElementById('mbcom-main')?.focus()
 }
+// A new page, for the keyboard and screen readers (#264): its name is read out, and when the button that
+// opened it went away with the old page, the keyboard goes to the top of the new one.
+const pageSaid = ref('')
+router.afterEach((to, from, failure) => {
+  if (failure || !from.matched.length || to.path === from.path) return
+  if (to.name !== from.name) pageSaid.value = pageName(to)
+  setTimeout(() => {
+    const on = document.activeElement
+    if ((!on || on === document.body) && !hasLayers()) document.getElementById('mbcom-main')?.focus({ preventScroll: true })
+  }, 100)
+})
 
 const topTabs = ref(null)
 const tight = ref(false)
@@ -204,6 +216,7 @@ function fitTabs() {
   })
 }
 onMounted(() => watchSettle(router))
+onMounted(() => watchReplyBox(router))
 onMounted(() => {
   if (!topTabs.value || !window.ResizeObserver) return
   const ro = new ResizeObserver(fitTabs)
@@ -264,6 +277,7 @@ const shellData = computed(() => ({
 <template>
   <div class="shell" :class="{ 'bars-hidden': barsHidden, immersive, 'in-course': inCourse, 'in-lesson': inLesson, 'course-page': coursePage, building, 'on-profile': onProfile, 'no-tabbar': route.name === 'levels' || (route.name === 'settings' && !!route.params.section) || (route.name === 'messages' && !!route.params.threadId), 'phone-bare': route.name === 'search' || (route.name === 'messages' && !!route.params.threadId) }">
     <a class="skip-link" href="#mbcom-main" @click.prevent="skipToMain">{{ t.__('Skip to content', 'membuild-community') }}</a>
+    <span class="sr-only" role="status" aria-live="polite">{{ pageSaid }}</span>
     <!-- A theme's own frame: the muted notice stays the community's, above it. -->
     <div v-if="shellThemed && cfg.community.restriction" class="restricted" role="status">
       <Icon name="shield" :size="18" />

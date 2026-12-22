@@ -41,7 +41,7 @@ const unlocked = (items) => t.sprintf(/* translators: %s: course titles, comma-s
       <span class="badge">{{ me.levelUp.level }}</span>
       <div class="text">
         <strong>{{ title(me.levelUp.level) }}</strong>
-        <p class="line">{{ me.levelUp.unlocked.length ? unlocked(me.levelUp.unlocked) : t.__('You reached a new level. Keep posting and learning.', 'membuild-community') }}</p>
+        <p class="line">{{ me.levelUp.unlocked.length ? unlocked(me.levelUp.unlocked) : t.__('Keep posting and learning.', 'membuild-community') }}</p>
       </div>
       <div class="actions">
         <button type="button" class="btn btn-lg btn-ghost soft" @click="seeLevels">{{ t.__('See levels', 'membuild-community') }}</button>

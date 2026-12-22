@@ -16,9 +16,11 @@ import ThemeSlot from '../components/ThemeSlot.vue'
 import RichText from '../components/RichText.vue'
 import CommentThread from '../components/CommentThread.vue'
 import YouTubeReel from '../components/YouTubeReel.vue'
+import { mayLeaveReply } from '../lib/replyBox.js'
 import { t } from '../lib/i18n.js'
 import { useDialog } from '../lib/useDialog.js'
 import { onTabbedButton } from '../lib/tabbed.js'
+import { useMenu } from '../lib/useMenu.js'
 import { showCopyBox } from '../lib/copyBox.js'
 import { chooseSound, soundChoice } from '../lib/sound.js'
 
@@ -412,14 +414,24 @@ const onWide = (e) => (wide.value = e.matches)
 wideQuery.addEventListener('change', onWide)
 onBeforeUnmount(() => wideQuery.removeEventListener('change', onWide))
 // By the reel, not its place in the list: deleting one puts the next reel in the same place.
-watch(() => current.value?.id, () => {
-  if (commentsFor.value && wide.value) {
-    if (current.value) commentsFor.value = current.value
-    else if (!list.items.length) commentsFor.value = null
+watch(() => current.value?.id, async (id) => {
+  closeMore({ focus: false })
+  const on = commentsFor.value
+  if (!on || !wide.value) return
+  // With a reply half written, the panel asks first; Keep writing goes back to that reel.
+  if (id && id !== on.id && !(await mayLeaveReply(commentsSheet.value))) {
+    const at = list.items.findIndex((p) => p.id === on.id)
+    if (at !== -1) scroller.value?.scrollTo({ top: at * scroller.value.clientHeight })
+    return
   }
-  moreOpen.value = false
+  if (!commentsFor.value) return
+  if (current.value) commentsFor.value = current.value
+  else if (!list.items.length) commentsFor.value = null
 })
-useDialog(commentsSheet, { open: () => !!commentsFor.value, onClose: () => (commentsFor.value = null) })
+async function closeComments() {
+  if (await mayLeaveReply(commentsSheet.value)) commentsFor.value = null
+}
+useDialog(commentsSheet, { open: () => !!commentsFor.value, onClose: closeComments })
 let alive = true
 
 function startCreate(file = null) {
@@ -445,12 +457,12 @@ async function posted(saved) {
 
 /* ---------- More (⋯): Report, Remove reel ---------- */
 
-const moreOpen = ref(false)
+const { open: moreOpen, root: moreRoot, trigger: moreTrigger, list: moreList, toggle: toggleMore, close: closeMore, onKeydown: onMoreKey } = useMenu()
 const reporting = ref(null) // the reel being reported
 const isMine = (post) => post.author?.id === cfg.user.id
 
 function report(post) {
-  moreOpen.value = false
+  closeMore()
   reporting.value = post
 }
 function reported(res) {
@@ -465,7 +477,7 @@ function dropReel(id) {
 }
 
 async function removeReel(post) {
-  moreOpen.value = false
+  closeMore()
   const mine = isMine(post)
   const ok = await askConfirm({
     title: mine ? t.__('Delete this reel?', 'membuild-community') : t.__('Remove this reel?', 'membuild-community'),
@@ -490,9 +502,6 @@ async function removeReel(post) {
 
 /* ---------- Lifecycle ---------- */
 
-const closeMore = () => (moreOpen.value = false)
-onMounted(() => window.addEventListener('click', closeMore))
-onBeforeUnmount(() => window.removeEventListener('click', closeMore))
 
 onMounted(async () => {
   window.scrollTo(0, 0) // Reels fills the screen: a page left scrolled would leave a gap at the bottom
@@ -591,9 +600,9 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
                 <span class="ic"><Icon name="comment" :size="23" /></span><span>{{ compactNumber(post.comments_count) }}</span>
               </button>
               <button class="rail-btn tap-44" :aria-label="t._x('Share', 'verb', 'membuild-community')" @click="share(post)"><span class="ic"><Icon name="share" :size="23" /></span></button>
-              <div class="more-wrap">
-                  <button class="rail-btn tap-44" :aria-label="t.__('More', 'membuild-community')" aria-haspopup="menu" :aria-expanded="moreOpen && i === active" @click.stop="moreOpen = !moreOpen"><span class="ic"><Icon name="more" :size="23" /></span></button>
-                  <div v-if="moreOpen && i === active" class="more-menu" role="menu" @click.stop>
+              <div :ref="(el) => i === active && moreRoot(el)" class="more-wrap">
+                  <button :ref="(el) => i === active && moreTrigger(el)" class="rail-btn tap-44" :aria-label="t.__('More', 'membuild-community')" aria-haspopup="menu" :aria-expanded="moreOpen && i === active" @click.stop="toggleMore"><span class="ic"><Icon name="more" :size="23" /></span></button>
+                  <div v-if="moreOpen && i === active" :ref="moreList" class="more-menu" role="menu" @click.stop @keydown="onMoreKey">
                     <button v-if="!isMine(post)" role="menuitem" @click="report(post)"><Icon name="flag" :size="20" /> {{ t.__('Report', 'membuild-community') }}</button>
                     <button v-if="post.can_delete" role="menuitem" class="danger" @click="removeReel(post)"><Icon name="trash" :size="20" /> {{ isMine(post) ? t.__('Delete reel…', 'membuild-community') : t.__('Remove reel…', 'membuild-community') }}</button>
                   </div>
@@ -663,9 +672,9 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
               <span class="ic"><Icon name="share" :size="26" /></span>
               <span>{{ t._x('Share', 'verb', 'membuild-community') }}</span>
             </button>
-  <div class="more-wrap">
-              <button class="rail-btn tap-44" :aria-label="t.__('More', 'membuild-community')" aria-haspopup="menu" :aria-expanded="moreOpen && i === active" @click.stop="moreOpen = !moreOpen"><span class="ic"><Icon name="more" :size="28" /></span></button>
-              <div v-if="moreOpen && i === active" class="more-menu" role="menu" @click.stop>
+  <div :ref="(el) => i === active && moreRoot(el)" class="more-wrap">
+              <button :ref="(el) => i === active && moreTrigger(el)" class="rail-btn tap-44" :aria-label="t.__('More', 'membuild-community')" aria-haspopup="menu" :aria-expanded="moreOpen && i === active" @click.stop="toggleMore"><span class="ic"><Icon name="more" :size="28" /></span></button>
+              <div v-if="moreOpen && i === active" :ref="moreList" class="more-menu" role="menu" @click.stop @keydown="onMoreKey">
                 <button v-if="!isMine(post)" role="menuitem" @click="report(post)"><Icon name="flag" :size="20" /> {{ t.__('Report', 'membuild-community') }}</button>
                 <button v-if="post.can_delete" role="menuitem" class="danger" @click="removeReel(post)"><Icon name="trash" :size="20" /> {{ isMine(post) ? t.__('Delete reel…', 'membuild-community') : t.__('Remove reel…', 'membuild-community') }}</button>
               </div>
@@ -739,11 +748,11 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
     
     <!-- Comments sheet -->
     <Transition name="sheet">
-      <div v-if="commentsFor" class="sheet-backdrop" :class="{ side: wide }" @click.self="commentsFor = null">
+      <div v-if="commentsFor" class="sheet-backdrop" :class="{ side: wide }" @click.self="closeComments">
         <div ref="commentsSheet" class="sheet" role="dialog" aria-modal="true" :aria-label="t.__('Comments', 'membuild-community')">
           <header>
             <strong>{{ commentCount(commentsFor.comments_count) }}</strong>
-            <button class="tap-44" :aria-label="t.__('Close', 'membuild-community')" @click="commentsFor = null"><Icon name="close" /></button>
+            <button class="tap-44" :aria-label="t.__('Close', 'membuild-community')" @click="closeComments"><Icon name="close" /></button>
           </header>
           <div class="sheet-body"><CommentThread :key="commentsFor.id" :post="commentsFor" dark autofocus /></div>
         </div>

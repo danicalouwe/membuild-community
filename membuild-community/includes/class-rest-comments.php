@@ -183,6 +183,7 @@ class Rest_Comments {
 
 		$parent_id = 0;
 		$reply_to  = 0;
+		$answered  = 0; // whose comment Reply was pressed on, told even when their name was taken off
 		if ( ! empty( $req['parent_id'] ) ) {
 			$parent = self::get( (int) $req['parent_id'] );
 			if ( ! $parent || (int) $parent['post_id'] !== (int) $post['id'] || Blocks::hides( (int) $parent['user_id'] ) ) {
@@ -191,9 +192,12 @@ class Rest_Comments {
 			// Keep threads one level deep: a reply to a reply joins the same top-level comment.
 			$parent_id = (int) $parent['parent_id'] ?: (int) $parent['id'];
 			$reply_to  = (int) $parent['user_id'];
+			$answered  = $reply_to;
 			// "Replying to Sam" may name anyone already in this thread, nobody else (it notifies them).
 			$asked = (int) ( $req['reply_to_user_id'] ?? 0 );
-			if ( $asked && $asked !== $reply_to ) {
+			if ( isset( $req['reply_to_user_id'] ) && 0 === $asked ) {
+				$reply_to = 0; // the member took the name off: a plain reply, and the person answered is still told
+			} elseif ( $asked && $asked !== $reply_to ) {
 				$in_thread = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE user_id = %d AND ( id = %d OR parent_id = %d )', Install::table( 'comments' ), $asked, $parent_id, $parent_id ) );
 				$reply_to  = $in_thread ? $asked : $reply_to;
 			}
@@ -227,8 +231,9 @@ class Rest_Comments {
 		 * @param int $comment_id The new comment.
 		 * @param int $post_id    Its post.
 		 * @param int $user_id    Who wrote it.
+		 * @param int $answered   A reply: whose comment it answers. 0 for a comment on the post.
 		 */
-		do_action( 'membuild_community/comment_created', $id, (int) $post['id'], get_current_user_id() );
+		do_action( 'membuild_community/comment_created', $id, (int) $post['id'], get_current_user_id(), $answered );
 
 		$response = rest_ensure_response( self::format( array( self::get( $id ) ), (int) $post['user_id'] )[0] );
 		$response->set_status( 201 );

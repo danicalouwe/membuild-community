@@ -747,6 +747,8 @@ class Rest_Messages {
 		// One-on-one only: the person who blocked sees why they can't write. The person blocked isn't told.
 		$other                = array_values( array_diff( array_column( $out['members'], 'id' ), array( get_current_user_id() ) ) );
 		$out['blocked_by_me'] = 'direct' === $row['type'] && $other && Blocks::i_blocked( $other[0] ) && Blocks::hides( $other[0] ); // staff can't be kept out by a block
+		// The same rule as on a profile: the chat's menu doesn't offer a block that would be refused (#205).
+		$out['can_block'] = 'direct' === $row['type'] && $other && ! Settings::is_staff( $other[0] ) && ! Settings::is_staff( get_current_user_id() );
 		return $out;
 	}
 

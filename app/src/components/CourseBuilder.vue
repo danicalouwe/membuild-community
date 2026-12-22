@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, noteCourseSave } from '../api.js'
+import { answered, api, noteCourseSave } from '../api.js'
 import { startAttachment } from '../lib/attachments.js'
 import { cfg, levelLabel } from '../config.js'
 import BaseDialog from './BaseDialog.vue'
@@ -14,7 +14,7 @@ import Icon from './Icon.vue'
 import { t } from '../lib/i18n.js'
 import { localToday, realDay } from '../lib/time.js'
 import { offerButton } from '../lib/offer.js'
-import { showToast } from '../lib/toast.js'
+import { showToast, showToastUnlessSeen } from '../lib/toast.js'
 import { syncCourseSaved } from '../lib/courseCards.js'
 import { useMenu } from '../lib/useMenu.js'
 
@@ -82,6 +82,7 @@ const allLessons = computed(() => modules.value.flatMap((m) => m.lessons))
 const numberOf = (l) => allLessons.value.indexOf(l) + 1
 const busy = ref(false)
 const error = ref('')
+const errorLine = ref(null)
 
 async function run(fn) {
   busy.value = true
@@ -153,23 +154,69 @@ async function removeSection() {
 /* ---------- Changing the order ---------- */
 const ordering = ref(false)
 const moveFor = ref(null) // 'm<id>' or 'l<id>'
-const orderOf = () => modules.value.map((m) => ({ id: m.id, lessons: m.lessons.map((l) => l.id) }))
-const saveOrder = () => run(() => api.updateStructure(props.course.id, orderOf()))
-// Each move saves at once; Cancel puts back the order from when you started and saves that.
+const orderOf = (list = modules.value) => list.map((m) => ({ id: m.id, lessons: m.lessons.map((l) => l.id) }))
+// Shows the sections and lessons in this order (from orderOf), on the screen only.
+function showOrder(order, list = modules.value) {
+  const byId = new Map(list.map((m) => [m.id, m]))
+  const lessons = new Map(list.flatMap((m) => m.lessons).map((l) => [l.id, l]))
+  const sections = order.filter((o) => byId.has(o.id)).map((o) => {
+    const m = byId.get(o.id)
+    m.lessons = o.lessons.map((id) => lessons.get(id)).filter(Boolean)
+    return m
+  })
+  list.splice(0, list.length, ...sections)
+}
+const sameOrder = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+// Each move saves at once, one save at a time: a move made during a save goes in the next one.
+// When a save fails, the screen goes back to the last order that was saved.
+let orderSaved = null
+let orderSaving = false
+let orderChanged = false // moved again while a save was on its way
+async function saveOrder() {
+  if (orderSaving) {
+    orderChanged = true
+    return
+  }
+  const course = props.course // the owner may open another course, or leave, before the answer
+  const list = () => (props.course.id === course.id ? props.course : course).modules
+  orderSaving = true
+  busy.value = true
+  error.value = ''
+  do {
+    orderChanged = false
+    const sent = orderOf(list())
+    try {
+      const outline = answered(await api.updateStructure(course.id, sent))
+      orderSaved = sent
+      if (orderChanged || !outline.modules) continue
+      if (closed) props.afterClose?.(outline)
+      else if (props.course.id === course.id) emit('update:course', outline)
+    } catch (err) {
+      if (orderChanged) continue // the newer order is sent next, and holds this move too
+      showOrder(orderSaved, list())
+      const back = t.__('The order is back to how it was.', 'membuild-community')
+      const why = `${err.message} ${back}`
+      const here = !closed && props.course.id === course.id
+      if (here) error.value = why
+      if (here) showToastUnlessSeen(() => errorLine.value, back) // in a long course the red line can be out of sight
+      else showToast(why)
+    }
+  } while (orderChanged)
+  orderSaving = false
+  busy.value = false
+}
+// Cancel puts back the order from when you started and saves that.
 let orderAtStart = null
 function startOrdering() {
-  orderAtStart = orderOf()
+  orderAtStart = orderSaved = orderOf()
   ordering.value = true
 }
 function cancelOrdering() {
   ordering.value = false
   moveFor.value = null
-  if (!orderAtStart || JSON.stringify(orderAtStart) === JSON.stringify(orderOf())) return
-  const byId = new Map(modules.value.map((m) => [m.id, m]))
-  const lessons = new Map(modules.value.flatMap((m) => m.lessons).map((l) => [l.id, l]))
-  const restored = orderAtStart.map((o) => byId.get(o.id)).filter(Boolean)
-  restored.forEach((m, i) => (m.lessons = orderAtStart[i].lessons.map((id) => lessons.get(id)).filter(Boolean)))
-  modules.value.splice(0, modules.value.length, ...restored)
+  if (!orderAtStart || sameOrder(orderAtStart, orderOf())) return
+  showOrder(orderAtStart)
   saveOrder()
 }
 function moveSection(i, delta) {
@@ -296,6 +343,8 @@ watch(
     titles[id] = props.course.title
     if (oldId && pendingFor === oldId) sendSettings()
     if (oldId) {
+      ordering.value = false
+      moveFor.value = null
       retryable.value = false
       error.value = failedFor[id]?.message || ''
       settingsError = false
@@ -574,7 +623,7 @@ const counter = computed(() => `${form.value.description.length} / 160`)
     </nav>
     </div>
 
-    <p v-if="error" class="cb-error" role="alert"><Icon name="flag" :size="18" /> {{ error }}</p>
+    <p v-if="error" ref="errorLine" class="cb-error" role="alert"><Icon name="flag" :size="18" /> {{ error }}</p>
 
     <!-- Course map -->
     <CourseMap v-if="part === 'map'" :course="course" @edit="editLesson" />
@@ -606,7 +655,7 @@ const counter = computed(() => `${form.value.description.length} / 160`)
         </div>
         <div v-else class="cb-listhead">
           <strong>{{ overview }}</strong>
-          <button class="btn btn-lg btn-ghost" @click="startOrdering"><Icon name="list" :size="18" /> {{ t.__('Change the order', 'membuild-community') }}</button>
+          <button class="btn btn-lg btn-ghost" :disabled="busy" @click="startOrdering"><Icon name="list" :size="18" /> {{ t.__('Change the order', 'membuild-community') }}</button>
         </div>
 
         <section v-for="(m, mi) in modules" :key="m.id" class="cb-section card" :class="{ ordering }" @dragover.prevent @drop.stop="dropOn({ type: 'm', i: mi })">
@@ -1116,6 +1165,10 @@ const counter = computed(() => `${form.value.description.length} / 160`)
   background: var(--danger-soft);
   color: var(--danger-ink);
   font-size: var(--fs-lg);
+}
+
+.cb-error svg {
+  flex: none;
 }
 
 .cb-empty {

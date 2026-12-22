@@ -1,5 +1,5 @@
 <script setup>
-import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
 import { api } from '../api.js'
 import { cfg } from '../config.js'
@@ -8,6 +8,7 @@ import Icon from './Icon.vue'
 import { t } from '../lib/i18n.js'
 import { showToast } from '../lib/toast.js'
 import { showCopyBox } from '../lib/copyBox.js'
+import { useMenu } from '../lib/useMenu.js'
 
 const ReportDialog = defineAsyncComponent(() => import('./ReportDialog.vue'))
 
@@ -20,6 +21,10 @@ const wrap = ref(null)
 const canLeft = ref(false)
 const canRight = ref(false)
 const menu = ref(null) // { reel, top, left }
+const { open: menuOpen, root: menuRoot, trigger: menuTrigger, list: menuList, toggle: toggleMenu, close: closeMenu, onKeydown: onMenuKey } = useMenu({ flip: false })
+watch(menuOpen, (o) => !o && (menu.value = null), { flush: 'sync' }) // at once, as in the other row menus (#214)
+// It sits outside the scrolling row, so "outside" is anything but the menu itself and the ⋯ buttons.
+menuRoot({ contains: (el) => !!el.closest?.('.reel-menu, .dots') })
 const reporting = ref(null) // reel id
 const hideAfter = ref(false) // reported and now hidden for review: it leaves the tray when the dialog closes
 const copied = ref(false)
@@ -32,7 +37,7 @@ function update() {
   canRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
   // Fetch more reels as the tray nears its end.
   if (el.scrollLeft + el.clientWidth > el.scrollWidth - el.clientWidth) loadMore(reels)
-  menu.value = null
+  closeMenu({ focus: false })
 }
 
 function page(direction) {
@@ -56,11 +61,14 @@ function preview(e, on) {
 
 /* The ⋯ menu sits outside the scrolling row so it isn't clipped by the tile. */
 function openMenu(e, reel) {
-  if (menu.value?.reel === reel) return (menu.value = null)
+  if (menu.value?.reel === reel) return closeMenu()
+  closeMenu({ focus: false })
   const b = e.currentTarget.getBoundingClientRect()
   const w = wrap.value.getBoundingClientRect()
-  menu.value = { reel, opener: e.currentTarget, top: b.bottom - w.top + 6, left: Math.min(b.right - w.left - 200, w.width - 212) }
+  menuTrigger(e.currentTarget)
+  menu.value = { reel, top: b.bottom - w.top + 6, left: Math.min(b.right - w.left - 200, w.width - 212) }
   copied.value = false
+  toggleMenu(e)
 }
 
 async function copyLink(reel) {
@@ -68,11 +76,10 @@ async function copyLink(reel) {
   try {
     await navigator.clipboard.writeText(url)
     copied.value = true
-    setTimeout(() => (menu.value = null), 900)
+    setTimeout(() => menu.value?.reel === reel && closeMenu({ focus: false }), 900)
   } catch {
-    menu.value?.opener?.focus() // so Done or Escape brings the keyboard back to ⋯
+    closeMenu() // so Done or Escape brings the keyboard back to ⋯
     showCopyBox(url, t.__('Copy this link', 'membuild-community')) // our own box, the link selected (#147)
-    menu.value = null
   }
 }
 
@@ -83,7 +90,7 @@ function closeReport() {
 }
 
 async function remove(reel) {
-  menu.value = null
+  closeMenu()
   if (!(await askConfirm({ title: t.__('Delete this reel?', 'membuild-community'), confirm: t.__('Delete reel', 'membuild-community'), danger: true }))) return
   const restore = takePost(reel.id)
   try {
@@ -94,19 +101,13 @@ async function remove(reel) {
   }
 }
 
-function closeMenu(e) {
-  if (menu.value && !e.target.closest?.('.reel-menu, .dots')) menu.value = null
-}
-
 onMounted(async () => {
   if (!reels.loaded) await loadMore(reels)
   requestAnimationFrame(update)
   window.addEventListener('resize', update)
-  document.addEventListener('pointerdown', closeMenu)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', update)
-  document.removeEventListener('pointerdown', closeMenu)
 })
 const optionsLabel = (name) => t.sprintf(/* translators: %s: the name of the person who posted the reel */ t.__('Options for reel by %s', 'membuild-community'), name)
 const reelBy = (name) => t.sprintf(/* translators: %s: the name of the person who posted the reel */ t.__('Reel by %s', 'membuild-community'), name)
@@ -136,6 +137,7 @@ const reelBy = (name) => t.sprintf(/* translators: %s: the name of the person wh
             v-if="!r.pending"
             class="dots"
             :aria-label="optionsLabel(r.author?.name)"
+            aria-haspopup="menu"
             :aria-expanded="menu?.reel === r"
             @click.prevent.stop="openMenu($event, r)"
           >
@@ -144,9 +146,9 @@ const reelBy = (name) => t.sprintf(/* translators: %s: the name of the person wh
           <span class="sr-only">{{ r.content || reelBy(r.author?.name) }}</span>
         </RouterLink>
       </div>
-      <div v-if="menu" class="reel-menu" role="menu" :style="{ top: `${menu.top}px`, left: `${menu.left}px` }">
+      <div v-if="menu" :ref="menuList" class="reel-menu" role="menu" @keydown="onMenuKey" :style="{ top: `${menu.top}px`, left: `${menu.left}px` }">
         <button role="menuitem" @click="copyLink(menu.reel)"><Icon name="share" :size="18" /> {{ copied ? t.__('Link copied ✓', 'membuild-community') : t.__('Copy link', 'membuild-community') }}</button>
-        <button v-if="menu.reel.author?.id !== cfg.user.id" role="menuitem" @click="reporting = menu.reel.id; menu = null"><Icon name="flag" :size="18" /> {{ t.__('Report reel', 'membuild-community') }}</button>
+        <button v-if="menu.reel.author?.id !== cfg.user.id" role="menuitem" @click="reporting = menu.reel.id; closeMenu()"><Icon name="flag" :size="18" /> {{ t.__('Report reel', 'membuild-community') }}</button>
         <button v-if="menu.reel.can_delete" role="menuitem" class="danger" @click="remove(menu.reel)"><Icon name="trash" :size="18" /> {{ t.__('Delete reel', 'membuild-community') }}</button>
       </div>
       <button v-if="canLeft" class="arrow left" :aria-label="t.__('Previous reels', 'membuild-community')" @click="page(-1)"><Icon name="chevronLeft" :size="26" /></button>

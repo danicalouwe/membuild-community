@@ -253,7 +253,7 @@ export const api = {
   createComment: (postId, content, { parentId, replyToUserId, mediaId } = {}) =>
     request(`/posts/${postId}/comments`, {
       method: 'POST',
-      body: { content, parent_id: parentId || undefined, reply_to_user_id: replyToUserId || undefined, media_id: mediaId || undefined },
+      body: { content, parent_id: parentId || undefined, reply_to_user_id: replyToUserId ?? undefined, media_id: mediaId || undefined },
     }),
   updateComment: (id, content) => request(`/comments/${id}`, { method: 'PUT', body: { content } }),
   deleteComment: (id) => request(`/comments/${id}`, { method: 'DELETE' }),
@@ -308,7 +308,7 @@ export const api = {
   subscribeUpdates: (body) => request('/settings/updates', { method: 'POST', body }),
   reportProblem: (body) => request('/problems', { method: 'POST', body }),
   stopUpdates: () => request('/settings/updates', { method: 'DELETE' }),
-  emailPrefs: () => request('/me/email'),
+  emailPrefs: (options) => request('/me/email', options),
   saveEmailPrefs: (body) => request('/me/email', { method: 'PUT', body }),
   saveSettings: (body) => request('/settings', { method: 'PUT', body }),
   people: (search) => request('/messages/people', { params: { search } }),

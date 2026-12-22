@@ -11,7 +11,7 @@ import ThemeSlot from '../components/ThemeSlot.vue'
 import RichText from '../components/RichText.vue'
 import PostActions from '../components/PostActions.vue'
 import CommentThread from '../components/CommentThread.vue'
-import { calendarLinks, cityOfAddress, dateBadge, downloadIcs, otherZone, plainCover, playerUrl, serviceName, startOf, stateOf, timeRange, timeRangeIn, untilLabel } from '../lib/events.js'
+import { calendarLinks, cityOfAddress, dateBadge, downloadIcs, otherZone, plainCover, playerUrl, serviceName, startOf, stateOf, timeRange, timeRangeIn, untilLabel, yourTime } from '../lib/events.js'
 import { directionsUrl } from '../lib/places.js'
 import { useRoute } from 'vue-router'
 import BaseDialog from '../components/BaseDialog.vue'
@@ -262,7 +262,7 @@ const joinLabel = computed(() => (service.value ? t.sprintf(/* translators: %s: 
           <span>
             <strong>{{ longDay }}</strong>
             <span>{{ here ? timeRangeIn(e) : timeRange(e) }}<template v-if="here && placeCity"> ({{ t.sprintf(/* translators: %s: a city */ t.__('%s time', 'membuild-community'), placeCity) }})</template></span>
-            <small v-if="here" class="yours">{{ t.sprintf(/* translators: %s: a time range */ t.__('Your time: %s', 'membuild-community'), timeRange(e)) }}</small>
+            <small v-if="here" class="yours">{{ t.sprintf(/* translators: %s: a time range */ t.__('Your time: %s', 'membuild-community'), yourTime(e)) }}</small>
           </span>
         </div>
 
@@ -791,6 +791,11 @@ h1 {
     z-index: 15;
     width: auto;
     box-shadow: var(--shadow-pop);
+  }
+
+  /* The team's round eye button keeps its corner. */
+  body:has(.mvt) .side .rsvp:not(.going) {
+    right: 80px;
   }
 
   .event {

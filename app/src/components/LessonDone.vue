@@ -95,7 +95,7 @@ const opensOn = (iso) => t.sprintf(/* translators: %s: a date, e.g. "Thu, Oct 29
       <span class="badge"><Icon name="check" :size="28" /></span>
       <div class="text" @pointerdown="stop">
         <strong>{{ t.__('Lesson done! Nice work.', 'membuild-community') }}</strong>
-        <!-- One row: how far you are, then what's next (a long title ends in …). -->
+        <!-- How far you are, then what's next on its own line. -->
         <p class="line">
           <span class="prog">{{ progress(done) }}<span class="dot"> · </span></span>
           <b v-if="done.next" class="next">{{ upNext(done.next.title) }}</b>
@@ -183,6 +183,16 @@ const opensOn = (iso) => t.sprintf(/* translators: %s: a date, e.g. "Thu, Oct 29
 
 .text .line {
   overflow-wrap: anywhere; /* wraps rather than hiding the date the next lesson opens */
+}
+
+/* How far you are, then what's next on its own line. */
+.text .line .dot {
+  display: none;
+}
+
+.text .line .prog,
+.text .line .next {
+  display: block;
 }
 
 .text .line b {
@@ -321,13 +331,8 @@ const opensOn = (iso) => t.sprintf(/* translators: %s: a date, e.g. "Thu, Oct 29
     white-space: normal;
   }
 
-  .text .line .dot {
-    display: none;
-  }
-
   .text .line .prog,
   .text .line .next {
-    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

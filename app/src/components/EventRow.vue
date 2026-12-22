@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import Icon from './Icon.vue'
-import { cityOfAddress, dateBadge, dayShort, otherZone, plainCover, startTime, stateOf, timeRange, timeRangeIn, untilLabel, untilPill, whenShort, zoneName } from '../lib/events.js'
+import { cityOfAddress, dateBadge, dayShort, otherZone, plainCover, startTime, stateOf, timeRange, timeRangeIn, untilLabel, untilPill } from '../lib/events.js'
 import { t } from '../lib/i18n.js'
 
 /**
@@ -39,7 +39,7 @@ const people = (n) =>
     </span>
     <span class="info">
       <template v-if="past">
-        <span class="when-past">{{ whenShort(e) }} {{ zoneName() }}</span>
+        <span class="when-past">{{ dayShort(e) }} · {{ startTime(e) }}</span>
         <strong class="title">{{ e.title }}</strong>
         <span v-if="state === 'cancelled'" class="status-tag bad when-tag">{{ t.__('Cancelled', 'membuild-community') }}</span>
         <span v-else-if="e.recording" class="replay"><Icon name="play" :size="14" /> {{ t.__('Watch the replay', 'membuild-community') }}</span>

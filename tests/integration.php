@@ -114,6 +114,18 @@ list( $s, $c ) = mbcom_call( $ben, 'POST', "/posts/{$pid}/comments", array( 'con
 mbcom_check( 'a member can comment', 201 === $s, (string) $s );
 list( $s, $reply ) = mbcom_call( $ana, 'POST', "/posts/{$pid}/comments", array( 'content' => 'Thanks!', 'parent_id' => $c['id'] ) );
 mbcom_check( 'replies thread under the comment', 201 === $s && (int) $reply['parent_id'] === (int) $c['id'] );
+mbcom_check( 'a reply says who it answers', (int) $ben === (int) ( $reply['reply_to']['id'] ?? 0 ) );
+$told = fn() => (int) $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( "SELECT COUNT(*) FROM {$GLOBALS['wpdb']->prefix}mbcom_notifications WHERE user_id = %d AND post_id = %d AND type = 'comment_reply' AND data LIKE %s", $ben, $pid, '%Without the name%' ) );
+list( $s, $bare ) = mbcom_call( $ana, 'POST', "/posts/{$pid}/comments", array( 'content' => 'Without the name', 'parent_id' => $c['id'], 'reply_to_user_id' => 0 ) );
+mbcom_check( 'a reply with the name taken off is still a reply, without it', 201 === $s && (int) $bare['parent_id'] === (int) $c['id'] && null === $bare['reply_to'] );
+mbcom_check( 'and the person is still told', 1 === $told() );
+mbcom_call( $ana, 'DELETE', "/comments/{$bare['id']}" );
+list( , $under ) = mbcom_call( $ana, 'POST', "/posts/{$pid}/comments", array( 'content' => 'A comment to answer' ) );
+list( , $bens ) = mbcom_call( $ben, 'POST', "/posts/{$pid}/comments", array( 'content' => 'Ben answers', 'parent_id' => $under['id'] ) );
+$before = $told();
+list( $s, $bare ) = mbcom_call( $ana, 'POST', "/posts/{$pid}/comments", array( 'content' => 'Without the name', 'parent_id' => $bens['id'], 'reply_to_user_id' => 0 ) );
+mbcom_check( 'a reply to a reply with the name taken off still tells the person answered', 201 === $s && (int) $bare['parent_id'] === (int) $under['id'] && $told() === $before + 1, "$s $before " . $told() );
+mbcom_call( $ana, 'DELETE', "/comments/{$under['id']}" );
 mbcom_call( $ana, 'PUT', "/comments/{$c['id']}/reaction", array( 'type' => 'like' ) );
 list( , $cr ) = mbcom_call( $ben, 'PUT', "/comments/{$c['id']}/reaction", array( 'type' => 'haha' ) );
 list( , $cr ) = mbcom_call( $ben, 'PUT', "/comments/{$c['id']}/reaction", array( 'type' => 'wow' ) );
@@ -738,6 +750,7 @@ list( , $block_chat ) = mbcom_call( $blocker, 'POST', '/messages/threads', array
 mbcom_call( $blocker, 'POST', "/messages/threads/{$block_chat['id']}/messages", array( 'content' => 'Before the block' ) );
 list( , $c ) = mbcom_call( $blocker, 'GET', "/messages/threads/{$block_chat['id']}" );
 mbcom_check( 'a chat isn’t marked blocked before a block', false === $c['blocked_by_me'] );
+mbcom_check( 'members can block each other from a chat (#205)', true === $c['can_block'] );
 list( $s ) = mbcom_call( $blocker, 'PUT', "/members/{$pest}/block" );
 mbcom_check( 'a member can block another member', 200 === $s, (string) $s );
 $fresh_blocks = new ReflectionProperty( '\MemBuild\Community\Blocks', 'hidden' );
@@ -1480,6 +1493,12 @@ mbcom_check( '…until they join the group', 200 === $s1, (string) $s1 );
 list( $s, $c ) = mbcom_call( $mod, 'POST', "/events/{$eid}/cancel" );
 list( $s2 ) = mbcom_call( $guest, 'PUT', "/events/{$eid}/rsvp", array( 'status' => 'going' ) );
 mbcom_check( 'cancelling marks it, tells everyone going, and stops RSVPs', 200 === $s && 'cancelled' === $c['event']['status'] && 400 === $s2 && 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE type = %s AND post_id = %d AND user_id = %d', $notes, 'event_cancelled', $eid, $guest ) ), "$s $s2" );
+
+$chg_q = $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE type = %s AND post_id = %d', $notes, 'event_changed', $eid );
+$chg_n = (int) $wpdb->get_var( $chg_q );
+$chg_at = gmdate( 'c', strtotime( '+9 days' ) );
+list( $s, $c ) = mbcom_call( $mod, 'PUT', "/events/{$eid}", array( 'at' => $chg_at ) );
+mbcom_check( '…and a new time for a cancelled event saves, but tells nobody', 200 === $s && 'cancelled' === $c['event']['status'] && strtotime( $chg_at ) === strtotime( $c['event']['at'] ) && $chg_n > 0 && (int) $wpdb->get_var( $chg_q ) === $chg_n, "$s $chg_n" );
 
 mbcom_call( $admin, 'PUT', '/settings', array( 'features' => array( 'events' => false ) ) );
 \MemBuild\Community\Settings::flush();

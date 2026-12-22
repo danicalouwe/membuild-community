@@ -26,6 +26,8 @@ import { setShareDraft } from '../stores/messages.js'
 import { feature } from '../config.js'
 import { askConfirm } from '../lib/confirm.js'
 import { showCopyBox } from '../lib/copyBox.js'
+import { mayLeaveReply } from '../lib/replyBox.js'
+import ReplyBox from './ReplyBox.vue'
 const ReportDialog = defineAsyncComponent(() => import('./ReportDialog.vue'))
 
 const props = defineProps({
@@ -35,7 +37,7 @@ const props = defineProps({
   inCourse: { type: Boolean, default: false }, // under a course post: staff show as Instructor / Moderator
   highlight: { type: Boolean, default: false }, // flashed once, when opened from a shared link
 })
-defineEmits(['reply', 'delete', 'best'])
+const emit = defineEmits(['answering', 'replied', 'delete', 'best'])
 
 const c = computed(() => props.comment)
 const pendingOrFailed = computed(() => c.value.pending || c.value.failed)
@@ -119,6 +121,20 @@ async function copyLink() {
 
 function react(type) {
   if (!pendingOrFailed.value) setCommentReaction(c.value, type)
+}
+
+// Reply opens a box right under this comment, the way Facebook does it. Tapping it again closes it.
+const answering = ref(false)
+const replyBtn = ref(null)
+async function toggleReply() {
+  const was = answering.value
+  if (!(await mayLeaveReply())) return
+  if (!was) setAnswering(true)
+}
+function setAnswering(on, why) {
+  answering.value = on
+  emit('answering', on)
+  if (why === 'done') nextTick(() => replyBtn.value?.focus({ preventScroll: true }))
 }
 
 // Edit comment: only your own, and only the words (a photo or GIF stays as it is).
@@ -279,62 +295,64 @@ onBeforeUnmount(() => {
   <div :id="`c-${c.id}`" ref="el" class="comment" :class="{ reply, pending: c.pending, highlight }">
     <Avatar :user="c.author" :size="reply ? 28 : 36" badge link />
     <div class="main">
-      <div class="head">
-        <RouterLink v-if="c.author" :to="{ name: 'member', params: { id: c.author.id } }" class="name">{{ c.author.name }}</RouterLink>
-        <span v-if="inCourse && c.staff_role" class="staff">{{ c.staff_role === 'instructor' ? t.__('Instructor', 'membuild-community') : t.__('Moderator', 'membuild-community') }}</span>
-        <span class="dot">·</span>
-        <span class="time">{{ c.failed ? t.__('Not sent', 'membuild-community') : c.pending ? t.__('Posting…', 'membuild-community') : timeAgo(c.created_at) }}</span>
-        <template v-if="c.edited_at && !pendingOrFailed">
+      <div class="said" :class="{ lit: answering && !inPreview }">
+        <div class="head">
+          <RouterLink v-if="c.author" :to="{ name: 'member', params: { id: c.author.id } }" class="name">{{ c.author.name }}</RouterLink>
+          <span v-if="inCourse && c.staff_role" class="staff">{{ c.staff_role === 'instructor' ? t.__('Instructor', 'membuild-community') : t.__('Moderator', 'membuild-community') }}</span>
           <span class="dot">·</span>
-          <span class="edited" :title="editedWhen" @pointerdown="pressEdited" @pointerup="releaseEdited" @pointercancel="releaseEdited" @pointerleave="releaseEdited" @contextmenu.prevent>{{ showWhen ? editedWhen : t.__('Edited', 'membuild-community') }}</span>
-        </template>
-        <template v-if="c.best">
-          <span class="dot">·</span>
-          <span class="best"><Icon name="check" :size="13" /> {{ t.__('Best answer', 'membuild-community') }}</span>
-        </template>
-        <template v-if="c.liked_by_author">
-          <span class="dot">·</span>
-          <span class="by-author">{{ byAuthor[0] }}<span class="mini">{{ emojiFor(c.liked_by_author) }}</span>{{ byAuthor[1] }}</span>
-        </template>
-      </div>
+          <span class="time">{{ c.failed ? t.__('Not sent', 'membuild-community') : c.pending ? t.__('Posting…', 'membuild-community') : timeAgo(c.created_at) }}</span>
+          <template v-if="c.edited_at && !pendingOrFailed">
+            <span class="dot">·</span>
+            <span class="edited" :title="editedWhen" @pointerdown="pressEdited" @pointerup="releaseEdited" @pointercancel="releaseEdited" @pointerleave="releaseEdited" @contextmenu.prevent>{{ showWhen ? editedWhen : t.__('Edited', 'membuild-community') }}</span>
+          </template>
+          <template v-if="c.best">
+            <span class="dot">·</span>
+            <span class="best"><Icon name="check" :size="13" /> {{ t.__('Best answer', 'membuild-community') }}</span>
+          </template>
+          <template v-if="c.liked_by_author">
+            <span class="dot">·</span>
+            <span class="by-author">{{ byAuthor[0] }}<span class="mini">{{ emojiFor(c.liked_by_author) }}</span>{{ byAuthor[1] }}</span>
+          </template>
+        </div>
 
-      <form v-if="editing" class="edit" @submit.prevent="saveEdit" @keydown.esc="onEditEscape">
-        <div class="edit-field">
-          <textarea
-            ref="editInput"
-            v-model="editText"
-            v-auto-grow
-            rows="1"
-            maxlength="2000"
-            :aria-label="t.__('Edit your comment', 'membuild-community')"
-            @keydown="onEditKey"
-          />
-          <div class="edit-tools">
-            <button ref="emojiBtn" type="button" class="tool" :class="{ on: showEmoji }" :aria-label="t.__('Insert an emoji', 'membuild-community')" :title="t.__('Emoji', 'membuild-community')" :aria-expanded="showEmoji" @click="toggleEmoji">
-              <Icon name="smile" :size="20" />
-            </button>
-            <ReactionPicker v-if="showEmoji && emojiBtn" mode="emoji" side="center" :anchor="emojiBtn.getBoundingClientRect()" :ignore="emojiBtn" @pick="insertEmoji" @close="showEmoji = false" />
+        <form v-if="editing" class="edit" @submit.prevent="saveEdit" @keydown.esc="onEditEscape">
+          <div class="edit-field">
+            <textarea
+              ref="editInput"
+              v-model="editText"
+              v-auto-grow
+              rows="1"
+              maxlength="2000"
+              :aria-label="t.__('Edit your comment', 'membuild-community')"
+              @keydown="onEditKey"
+            />
+            <div class="edit-tools">
+              <button ref="emojiBtn" type="button" class="tool" :class="{ on: showEmoji }" :aria-label="t.__('Insert an emoji', 'membuild-community')" :title="t.__('Emoji', 'membuild-community')" :aria-expanded="showEmoji" @click="toggleEmoji">
+                <Icon name="smile" :size="20" />
+              </button>
+              <ReactionPicker v-if="showEmoji && emojiBtn" mode="emoji" side="center" :anchor="emojiBtn.getBoundingClientRect()" :ignore="emojiBtn" @pick="insertEmoji" @close="showEmoji = false" />
+            </div>
           </div>
+          <p v-if="editError" class="error-text" role="alert">{{ editError }}</p>
+          <div class="edit-buttons">
+            <button type="button" class="btn btn-ghost" :disabled="saving" @click="cancelEdit">{{ t.__('Cancel', 'membuild-community') }}</button>
+            <button type="submit" class="btn btn-primary" :disabled="!canSave">{{ saving ? t.__('Saving…', 'membuild-community') : t.__('Save', 'membuild-community') }}</button>
+          </div>
+        </form>
+        <div v-else-if="c.content || c.reply_to" class="text">
+          <RouterLink v-if="c.reply_to" class="mention" :to="{ name: 'member', params: { id: c.reply_to.id } }">{{ c.reply_to.name }}</RouterLink>
+          <RichText :text="c.content" class="inline" />
         </div>
-        <p v-if="editError" class="error-text" role="alert">{{ editError }}</p>
-        <div class="edit-buttons">
-          <button type="button" class="btn btn-ghost" :disabled="saving" @click="cancelEdit">{{ t.__('Cancel', 'membuild-community') }}</button>
-          <button type="submit" class="btn btn-primary" :disabled="!canSave">{{ saving ? t.__('Saving…', 'membuild-community') : t.__('Save', 'membuild-community') }}</button>
-        </div>
-      </form>
-      <div v-else-if="c.content || c.reply_to" class="text">
-        <RouterLink v-if="c.reply_to" class="mention" :to="{ name: 'member', params: { id: c.reply_to.id } }">{{ c.reply_to.name }}</RouterLink>
-        <RichText :text="c.content" class="inline" />
+        <a v-if="c.image" class="pic" :class="{ gif: c.image.mp4 }" :style="c.image.mp4 ? gifBox(c.image) : null" :href="c.image.url" target="_blank" rel="noopener">
+          <GifMedia v-if="c.image.mp4" :src="c.image.url" :mp4="c.image.mp4" :width="c.image.width || 0" :height="c.image.height || 0" />
+          <img v-else :src="c.image.url" alt="" loading="lazy" :width="c.image.width || null" :height="c.image.height || null" />
+        </a>
       </div>
-      <a v-if="c.image" class="pic" :class="{ gif: c.image.mp4 }" :style="c.image.mp4 ? gifBox(c.image) : null" :href="c.image.url" target="_blank" rel="noopener">
-        <GifMedia v-if="c.image.mp4" :src="c.image.url" :mp4="c.image.mp4" :width="c.image.width || 0" :height="c.image.height || 0" />
-        <img v-else :src="c.image.url" alt="" loading="lazy" :width="c.image.width || null" :height="c.image.height || null" />
-      </a>
       <p v-if="c.failed" class="failed">{{ c.failed }}</p>
 
       <div v-if="!editing" class="actions">
         <ReactionButton :current="c.my_reaction" :size="20" @react="react" />
-        <button v-if="!pendingOrFailed" class="act text-btn tap-44" @click="$emit('reply', c)">{{ t._x('Reply', 'verb: reply to a comment', 'membuild-community') }}</button>
+        <button v-if="!pendingOrFailed && !cfg.community.restriction" ref="replyBtn" class="act text-btn tap-44" :aria-expanded="answering" @click="toggleReply">{{ t._x('Reply', 'verb: reply to a comment', 'membuild-community') }}</button>
         <button v-if="canChooseBest && !reply && !pendingOrFailed" class="act text-btn" :class="{ on: c.best }" :aria-pressed="!!c.best" @click="$emit('best', c)">
           {{ c.best ? t.__('Unmark best', 'membuild-community') : t.__('Best answer', 'membuild-community') }}
         </button>
@@ -354,6 +372,7 @@ onBeforeUnmount(() => {
         </span>
         <ReactionStack v-if="c.reactions_count" class="pill" :types="c.top_reactions" :counts="c.reaction_counts" :count="c.reactions_count" :size="20" tabindex="0" />
       </div>
+      <ReplyBox v-if="answering" :comment="c" @replied="$emit('replied', $event)" @close="setAnswering(false, $event)" />
     </div>
     <ReportDialog v-if="reporting" type="comment" :id="c.id" @close="reporting = false" />
   </div>
@@ -476,6 +495,14 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 10px;
   align-items: flex-start;
+}
+
+/* In an opened post, the comment being answered. */
+.said.lit {
+  margin-bottom: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 6px var(--accent-soft);
 }
 
 .comment.pending {

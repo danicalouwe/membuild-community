@@ -257,13 +257,22 @@ function onKey(e) {
 
 /* ---------- Actions ---------- */
 
+const reactions = new Map() // story id → { saved: the reaction the server has, at: which try saved it, waiting, tries }
 async function react(type) {
   const s = story.value
+  if (!reactions.has(s.id)) reactions.set(s.id, { saved: s.my_reaction, at: 0, waiting: 0, tries: 0 })
+  const r = reactions.get(s.id)
+  const n = ++r.tries
+  r.waiting++
   s.my_reaction = type
   burst.value = { type, key: Date.now() }
   setTimeout(() => (burst.value = null), 900)
   navigator.vibrate?.(8)
-  api.reactStory(s.id, type).catch(() => {})
+  let ok = true
+  await api.reactStory(s.id, type).catch(() => (ok = false))
+  if (ok && n > r.at) Object.assign(r, { saved: type, at: n })
+  if (!--r.waiting) s.my_reaction = r.saved // quick taps: once all have answered, what the server has
+  if (!ok && n === r.tries) showToast(t.__('Your reaction couldn’t be sent.', 'membuild-community'))
 }
 
 // Not v-model: it waits while a phone's keyboard is still composing a word, and would then write the words
@@ -460,7 +469,7 @@ function setSound(on) {
             </form>
             <span class="only" :class="{ sent }" aria-live="polite">{{ sent ? t.__('Sent ✓', 'membuild-community') : t.sprintf(/* translators: %s: a first name */ t.__('Only %s sees your reply.', 'membuild-community'), firstName(group.author)) }}</span>
             <div class="quick" role="group" :aria-label="t.__('React to story', 'membuild-community')">
-              <button v-for="r in REACTIONS" :key="r.type" :class="{ on: story.my_reaction === r.type }" :aria-label="r.label" @click="react(r.type)">
+              <button v-for="r in REACTIONS" :key="r.type" :class="{ on: story.my_reaction === r.type }" :aria-pressed="story.my_reaction === r.type" :aria-label="r.label" @click="react(r.type)">
                 <ReactionBadge :type="r.type" :size="30" />
               </button>
             </div>

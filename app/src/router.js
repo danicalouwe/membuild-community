@@ -95,9 +95,13 @@ const otherPages = {
   settings: () => t.__('Settings', 'membuild-community'),
   search: () => t.__('Search', 'membuild-community'),
 }
+/** A page's name, in the tabs' own words. */
+export function pageName(to) {
+  const name = pageTab[to.name] || to.name
+  return tabs.find((tab) => tab.name === name)?.label || otherPages[name]?.() || ''
+}
 router.afterEach((to, from, failure) => {
   if (failure) return
-  const name = pageTab[to.name] || to.name
-  const page = name === 'feed' ? '' : tabs.find((tab) => tab.name === name)?.label || otherPages[name]?.()
+  const page = to.name === 'feed' ? '' : pageName(to)
   document.title = page ? `${page} · ${cfg.siteName}` : cfg.siteName
 })

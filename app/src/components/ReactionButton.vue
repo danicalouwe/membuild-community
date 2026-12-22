@@ -222,7 +222,8 @@ onBeforeUnmount(() => {
           :data-type="r.type"
           :style="{ '--i': i }"
           :aria-label="r.label"
-          role="menuitem"
+          role="menuitemradio"
+          :aria-checked="current === r.type"
           @click.stop="pick(r.type)"
         >
           <span class="name" aria-hidden="true">{{ r.label }}</span>

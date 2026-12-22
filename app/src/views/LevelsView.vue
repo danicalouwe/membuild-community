@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import Icon from '../components/Icon.vue'
 import LevelsCard from '../components/LevelsCard.vue'
 import EarnPoints from '../components/EarnPoints.vue'
@@ -8,7 +8,12 @@ import { t } from '../lib/i18n.js'
 
 /** Levels & points (phones): your level, every level stacked, then How to earn points. */
 const data = ref(null)
-api.leaderboard('all').then((d) => (data.value = d)).catch(() => {})
+const failed = ref('')
+function load() {
+  failed.value = ''
+  api.leaderboard('all').then(answered).then((d) => (data.value = d)).catch((e) => (failed.value = e.message))
+}
+load()
 </script>
 
 <template>
@@ -21,6 +26,11 @@ api.leaderboard('all').then((d) => (data.value = d)).catch(() => {})
       <LevelsCard :levels="data.levels" :progress="data.progress" stacked />
       <EarnPoints :rules="data.rules" class="earn-flat" />
     </template>
+    <div v-else-if="failed" class="empty-state" role="alert">
+      <strong class="empty-state-title">{{ t.__('Levels & points didn’t load', 'membuild-community') }}</strong>
+      <p class="empty-state-text">{{ failed }}</p>
+      <button class="btn btn-lg btn-primary" @click="load">{{ t.__('Try again', 'membuild-community') }}</button>
+    </div>
     <div v-else class="sk-wrap sk-wait" aria-hidden="true">
       <div class="skeleton" style="height: 56px; width: 60%; border-radius: 28px" />
       <div v-for="n in 6" :key="n" class="skeleton" style="height: 44px; margin-top: 14px" />

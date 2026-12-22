@@ -225,4 +225,16 @@ const closeLabel = (c) => t.sprintf(/* translators: %s: the chat's name or the p
 .compose:hover {
   background: var(--surface-2);
 }
+
+/* On a lesson, small tablets and phones held sideways have the lesson bar at the bottom: the chats stand on it. */
+@media (max-width: 899px) {
+  body:has(.lv-dock) .dock {
+    --lesson-bar: calc(77px + env(safe-area-inset-bottom));
+    bottom: var(--lesson-bar);
+  }
+
+  body:has(.lv-dock) .window {
+    max-height: calc(100dvh - var(--header-h) - 12px - var(--lesson-bar));
+  }
+}
 </style>

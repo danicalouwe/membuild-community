@@ -2,6 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { cfg, feature } from '../config.js'
 import { lists, loadMore, refresh, topicList } from '../stores/feed.js'
+import { mayLeaveReply } from '../lib/replyBox.js'
 import { topicById, topics, topicsShown } from '../lib/topics.js'
 import { useRoute } from 'vue-router'
 import { messages, pulseNow, watchFeed } from '../stores/messages.js'
@@ -29,13 +30,14 @@ const current = computed(() => (topic.value ? topicById(topic.value) : null))
 const list = computed(() => (topic.value ? topicList(topic.value, sort.value) : lists[sort.value]))
 // The shared menu: Escape or a click outside closes it, and the arrow keys move through it.
 const { open: sortOpen, root: sortRoot, trigger: sortTrigger, list: sortList, toggle: toggleSort, close: closeSort, onKeydown: onSortKey } = useMenu()
-const setTopic = (id) => {
+const setTopic = async (id) => {
+  if (!(await mayLeaveReply())) return
   router.replace({ query: { ...route.query, topic: id || undefined } })
   window.scrollTo({ top: 0 })
 }
-const setSort = (s) => {
-  sort.value = s
+async function setSort(s) {
   closeSort()
+  if (sort.value !== s && (await mayLeaveReply())) sort.value = s
 }
 watch(list, (l) => {
   if (!l.loaded) loadMore(l)
@@ -132,6 +134,7 @@ function scrollTop() {
 }
 
 async function getNewest() {
+  if (!(await mayLeaveReply())) return false // its post may not be among the newest
   // Refresh what's on screen, and Latest too when it isn't, since the count is measured against it.
   const views = list.value === lists.latest || !lists.latest.loaded ? [list.value] : [list.value, lists.latest]
   const done = await Promise.all(views.map(refresh))
@@ -141,7 +144,8 @@ async function getNewest() {
   pulseNow()
   return ok
 }
-function showNew() {
+async function showNew() {
+  if (!(await mayLeaveReply())) return false
   window.scrollTo({ top: 0, behavior: 'smooth' })
   return getNewest()
 }
@@ -149,6 +153,7 @@ function showNew() {
 async function tryAgain() {
   const l = list.value
   if (!l.stale) return loadMore(l)
+  if (!(await mayLeaveReply())) return
   if (!(await showNew()) && l.error) showToast(l.error)
 }
 
@@ -242,8 +247,8 @@ const newPosts = (n) => t.sprintf(/* translators: %d: number of new posts waitin
     </section>
 
     <div v-else-if="!topicsShown" class="sort" role="tablist" :aria-label="t.__('Sort posts', 'membuild-community')">
-      <button class="filter-pill" role="tab" :aria-selected="sort === 'latest'" :class="{ on: sort === 'latest' }" @click="sort = 'latest'">{{ t.__('Latest', 'membuild-community') }}</button>
-      <button class="filter-pill" role="tab" :aria-selected="sort === 'hot'" :class="{ on: sort === 'hot' }" @click="sort = 'hot'"><Icon name="flame" :size="15" /> {{ t.__('Popular', 'membuild-community') }}</button>
+      <button class="filter-pill" role="tab" :aria-selected="sort === 'latest'" :class="{ on: sort === 'latest' }" @click="setSort('latest')">{{ t.__('Latest', 'membuild-community') }}</button>
+      <button class="filter-pill" role="tab" :aria-selected="sort === 'hot'" :class="{ on: sort === 'hot' }" @click="setSort('hot')"><Icon name="flame" :size="15" /> {{ t.__('Popular', 'membuild-community') }}</button>
       <RouterLink class="filter-pill" :to="{ name: 'saved' }"><Icon name="bookmark" :size="15" /> {{ t.__('Saved', 'membuild-community') }}</RouterLink>
     </div>
 

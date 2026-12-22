@@ -13,6 +13,7 @@ import PostActions from './PostActions.vue'
 import PollBlock from './PollBlock.vue'
 import CommentThread from './CommentThread.vue'
 import { t } from '../lib/i18n.js'
+import { mayLeaveReply } from '../lib/replyBox.js'
 
 // "Name's Post": the post on top, then its full comment thread, with the
 // comment box pinned to the bottom. Full-screen on phones.
@@ -26,6 +27,10 @@ const emit = defineEmits(['close'])
 const { course: linkedCourse, text: shownText } = useCourseLink(() => props.post.content)
 
 const thread = ref(null)
+const body = ref(null)
+async function close() {
+  if (await mayLeaveReply(body.value)) emit('close')
+}
 const label = () => t.sprintf(/* translators: %s: the author's name */ t.__("%s's post", 'membuild-community'), props.post.author?.name)
 const heading = () => t.sprintf(/* translators: %s: the author's first name. The dialog's heading. */ t.__("%s's Post", 'membuild-community'), props.post.author?.name?.split(' ')[0])
 
@@ -35,8 +40,8 @@ watch(() => route.path, () => emit('close'))
 </script>
 
 <template>
-  <BaseDialog :title="heading()" :label="label()" :width="700" :z="80" phone="full" @close="emit('close')">
-    <div class="body">
+  <BaseDialog :title="heading()" :label="label()" :width="700" :z="80" phone="full" @close="close">
+    <div ref="body" class="body">
       <div class="post-head">
         <Avatar :user="post.author" :size="40" badge link />
         <div class="who">

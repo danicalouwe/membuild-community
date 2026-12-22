@@ -288,7 +288,7 @@ function showFound() {
   const section = route.params.section
   let focusAtStart = null
   // Stop looking once the person has moved on: typed somewhere, clicked, or opened another page.
-  const movedOn = () => run !== searchRun || route.params.section !== section || document.activeElement !== focusAtStart
+  const movedOn = () => run !== searchRun || route.params.section !== section || (document.activeElement !== focusAtStart && document.activeElement?.id !== 'mbcom-main') // App.vue puts it there on a new page
   const look = () => {
     if (movedOn()) return
     const el = findSetting(want)
@@ -1132,7 +1132,7 @@ const resultsSaid = computed(() => (!query.value.trim() ? '' : results.value.len
   display: flex;
   align-items: center;
   gap: 10px;
-  width: min(680px, calc(100% - 32px));
+  width: min(680px, calc(100% - 176px)); /* clear of the round buttons on narrow screens */
   padding: 10px 12px 10px 20px;
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-pop);
