@@ -120,7 +120,10 @@ const weekday = computed(() => new Intl.DateTimeFormat(undefined, { weekday: 'lo
 const repeatNote = computed(() => {
   const r = form.value.repeat
   if (!r) return ''
-  const at = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(`${form.value.date}T${form.value.time}`))
+  // A date or time box that's empty or half typed has no weekday or time to name yet: no note until it's whole again.
+  const start = new Date(`${form.value.date}T${form.value.time}`)
+  if (Number.isNaN(start.getTime())) return ''
+  const at = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(start)
   const head =
     r === 'week'
       ? t.sprintf(/* translators: 1: a weekday, 2: a time */ t.__('Every %1$s at %2$s, for the next 3 months.', 'membuild-community'), weekday.value, at)

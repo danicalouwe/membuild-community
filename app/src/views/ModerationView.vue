@@ -1,10 +1,11 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { api } from '../api.js'
+import { api, noAnswerError } from '../api.js'
 import { messages } from '../stores/messages.js'
 import { removePost } from '../stores/feed.js'
 import { timeAgo } from '../lib/time.js'
 import { showToast } from '../lib/toast.js'
+import { useLatest } from '../lib/useLatest.js'
 import Avatar from '../components/Avatar.vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import Icon from '../components/Icon.vue'
@@ -54,25 +55,37 @@ function takeCounts(res) {
   if (typeof res?.open === 'number') messages.reports = res.open
 }
 
+// Only the tab picked last counts: an answer for a tab you have already left is dropped, so
+// Done's list never lands under Needs you with its Take it down and Leave it up buttons.
+const latest = useLatest()
 async function load(reset = true) {
+  const current = latest()
+  const forTab = tab.value
   loading.value = true
   error.value = ''
   try {
-    if (tab.value === 'members') {
+    if (forTab === 'members') {
       const res = await api.restricted(reset ? 1 : peopleNext.value)
+      if (!current()) return
+      if (!res?.items) throw noAnswerError() // an answer that isn't data
       people.value = reset ? res.items : [...people.value, ...res.items]
       peopleNext.value = res.next_page
       takeCounts(res)
     } else {
-      const res = await api.modReports(tab.value, reset ? 1 : nextPage.value)
+      const res = await api.modReports(forTab, reset ? 1 : nextPage.value)
+      if (!current()) return
+      if (!res?.items) throw noAnswerError()
       items.value = reset ? res.items : [...items.value, ...res.items]
       nextPage.value = res.next_page
       takeCounts(res)
     }
   } catch (err) {
-    error.value = err.message
+    if (!current()) return
+    // Show more that fails keeps the list on screen and says why.
+    if (reset) error.value = err.message
+    else showToast(err.message)
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 onMounted(load)
@@ -167,8 +180,10 @@ function askMute(user, it = null) {
 }
 const mutePick = computed(() => MUTES.value.find((m) => m.key === muting.value?.pick))
 async function confirmMute() {
+  if (busy.value) return // a second press while the first is still on its way
   const { user, it } = muting.value
   const m = mutePick.value
+  busy.value = 'mute'
   try {
     const res = await api.restrict(user.id, { status: m.status, days: m.days })
     takeCounts(res)
@@ -180,10 +195,14 @@ async function confirmMute() {
     showToast(m.status === 'banned' ? t.sprintf(t.__('%s is banned.', 'membuild-community'), user.name) : t.sprintf(t.__('%s is muted.', 'membuild-community'), user.name))
   } catch (err) {
     showToast(err.message)
+  } finally {
+    busy.value = ''
   }
 }
 
 async function lift(user, it = null) {
+  if (busy.value) return
+  busy.value = 'lift'
   try {
     const res = await api.restrict(user.id, { status: 'none' })
     takeCounts(res)
@@ -192,6 +211,8 @@ async function lift(user, it = null) {
     showToast(t.sprintf(/* translators: %s: a member's name */ t.__('%s can take part again.', 'membuild-community'), user.name))
   } catch (err) {
     showToast(err.message)
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -253,7 +274,7 @@ function personLine(p) {
             </span>
             <small>{{ personLine(p) }}</small>
           </span>
-          <button type="button" class="btn-grey" @click="lift(p.user)">{{ p.status === 'banned' ? t.__('Unban', 'membuild-community') : t.__('Unmute now', 'membuild-community') }}</button>
+          <button type="button" class="btn-grey" :disabled="!!busy" @click="lift(p.user)">{{ p.status === 'banned' ? t.__('Unban', 'membuild-community') : t.__('Unmute now', 'membuild-community') }}</button>
         </li>
       </ul>
       <button v-if="peopleNext" type="button" class="btn-grey more" :disabled="loading" @click="load(false)">{{ t.__('Show more', 'membuild-community') }}</button>
@@ -348,7 +369,7 @@ function personLine(p) {
           <span class="spacer" />
           <template v-if="it.author && !it.author_is_staff">
             <button v-if="!it.author_restriction" type="button" class="btn-line" @click="askMute(it.author, it)">{{ t.__('Mute or ban', 'membuild-community') }} <Icon name="chevronDown" :size="18" /></button>
-            <button v-else type="button" class="btn-line" @click="lift(it.author, it)">{{ it.author_restriction.status === 'banned' ? t.__('Unban', 'membuild-community') : t.__('Unmute', 'membuild-community') }}</button>
+            <button v-else type="button" class="btn-line" :disabled="!!busy" @click="lift(it.author, it)">{{ it.author_restriction.status === 'banned' ? t.__('Unban', 'membuild-community') : t.__('Unmute', 'membuild-community') }}</button>
           </template>
         </footer>
       </article>
@@ -390,7 +411,7 @@ function personLine(p) {
         </div>
         <div class="dlg-act">
           <button type="button" class="btn-grey" @click="muting = null">{{ t.__('Cancel', 'membuild-community') }}</button>
-          <button type="button" class="btn-red" @click="confirmMute">{{ mutePick?.label }}</button>
+          <button type="button" class="btn-red" :disabled="!!busy" @click="confirmMute">{{ mutePick?.label }}</button>
         </div>
       </div>
     </BaseDialog>

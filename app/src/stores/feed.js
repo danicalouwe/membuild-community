@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { shiftCounts } from '../lib/comments.js'
 import { cfg } from '../config.js'
 
@@ -18,6 +18,7 @@ function createList(params) {
     loading: false,
     loaded: false,
     error: null,
+    stale: false, // the error is from getting the newest posts again, not from the next page
   })
 }
 
@@ -121,8 +122,9 @@ export async function loadMore(list) {
   if (list.loading || !list.hasMore) return
   list.loading = true
   list.error = null
+  list.stale = false
   try {
-    const res = await fetchPage(list, { ...list.params, cursor: list.cursor || undefined, page: list.page })
+    const res = answered(await fetchPage(list, { ...list.params, cursor: list.cursor || undefined, page: list.page }))
     if (res.pinned && !list.cursor && list.page <= 1) list.pinned = res.pinned
     const seen = new Set(list.items.map((p) => p.id))
     list.items.push(...res.items.filter((p) => !seen.has(p.id)))
@@ -145,7 +147,7 @@ export async function refresh(list) {
   if (list.loading) return false
   list.loading = true
   try {
-    const res = await fetchPage(list, { ...list.params, page: 1 })
+    const res = answered(await fetchPage(list, { ...list.params, page: 1 }))
     list.items = res.items
     if (res.pinned) list.pinned = res.pinned
     list.cursor = res.next_cursor || 0
@@ -153,9 +155,11 @@ export async function refresh(list) {
     list.hasMore = paged(list) ? !!res.next_page : !!res.next_cursor
     list.loaded = true
     list.error = null
+    list.stale = false
     return true
   } catch (err) {
     list.error = err.message
+    list.stale = true
     return false
   } finally {
     list.loading = false

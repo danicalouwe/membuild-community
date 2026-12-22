@@ -1,10 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { cfg } from '../config.js'
 import { messages } from '../stores/messages.js'
 import { timeAgo } from '../lib/time.js'
+import { showToast } from '../lib/toast.js'
 import Avatar from '../components/Avatar.vue'
 import Icon from '../components/Icon.vue'
 import ThemeSlot from '../components/ThemeSlot.vue'
@@ -50,14 +51,37 @@ const nameOf = (th) => th.title || th.others.map((o) => o.name).join(', ') || (g
 const hasMore = ref(false)
 const loadingMore = ref(false)
 let asked = 0
+const error = ref('') // why the chats couldn't load
+let asking = false // you are waiting for this list (the first one, a tab or a search), not a quiet refresh
+let listedFor = 'all' // the tab the list on screen belongs to
 const params = () => ({ filter: filter.value === 'all' ? undefined : filter.value, search: query.value.trim() || undefined })
+// A chat opened from Unread stays in the list while you read it.
+function withOpened(items) {
+  const keep = filter.value === 'unread' && wasUnread.value && !items.some((th) => th.id === wasUnread.value) ? threads.value.find((th) => th.id === wasUnread.value) : null
+  return keep ? [keep, ...items] : items
+}
+function failed(err) {
+  asking = false
+  error.value = err.message
+  filter.value = listedFor // the old list is still there, so its own tab is lit again
+  if (filtered.value.length) showToast(err.message) // else the list's place says it
+}
 async function loadInbox() {
   const mine = ++asked
-  const res = await api.inbox(params()).catch(() => null)
-  if (!res || mine !== asked) return
-  // A chat opened from Unread stays in the list while you read it.
-  const keep = filter.value === 'unread' && wasUnread.value && !res.items.some((th) => th.id === wasUnread.value) ? threads.value.find((th) => th.id === wasUnread.value) : null
-  threads.value = keep ? [keep, ...res.items] : res.items
+  asking = true
+  error.value = ''
+  let res
+  try {
+    res = answered(await api.inbox(params()))
+  } catch (err) {
+    if (mine === asked) failed(err)
+    return
+  }
+  if (mine !== asked) return
+  error.value = ''
+  listedFor = filter.value
+  asking = false
+  threads.value = withOpened(res.items)
   hasMore.value = res.has_more
   messages.unread = res.unread
   loaded.value = true
@@ -85,7 +109,11 @@ function onListScroll(e) {
   if (el.scrollTop + el.clientHeight > el.scrollHeight - 300) loadMore()
 }
 let searchTimer = 0
-watch(filter, () => loadInbox())
+function pick(key) {
+  if (filter.value === key && !error.value) return // the lit tab asks again when it couldn't load
+  filter.value = key
+  loadInbox()
+}
 watch(query, () => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(loadInbox, 300)
@@ -95,17 +123,32 @@ watch(query, () => {
 // keeping the older ones already loaded further down (so a deep scroll isn't lost).
 async function refreshTop() {
   const mine = ++asked
-  const res = await api.inbox(params()).catch(() => null)
-  if (!res || mine !== asked) return
-  const fresh = new Set(res.items.map((th) => th.id))
+  let res
+  try {
+    res = answered(await api.inbox(params()))
+  } catch (err) {
+    if (mine === asked && asking) failed(err) // it took the place of a list you are waiting for
+    return
+  }
+  if (mine !== asked) return
+  const top = withOpened(res.items)
+  const fresh = new Set(top.map((th) => th.id))
   const oldest = res.items[res.items.length - 1]
   const below = res.has_more && oldest ? threads.value.filter((th) => !fresh.has(th.id) && (th.last_at < oldest.last_at || (th.last_at === oldest.last_at && th.id < oldest.id))) : []
-  threads.value = [...res.items, ...below]
+  threads.value = [...top, ...below]
   if (!below.length) hasMore.value = res.has_more
   messages.unread = res.unread
+  error.value = ''
+  listedFor = filter.value
+  asking = false
+  loaded.value = true
 }
 watch(() => messages.inboxVersion, (v, old) => old !== undefined && v !== old && refreshTop())
 onMounted(loadInbox)
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  asked++ // an answer that comes after leaving says nothing
+})
 
 // Phones: an open chat fills the screen, like Messenger. With the keyboard up it fits the
 // part of the screen still showing, so its header (‹, face, name) stays on top: iPhone
@@ -197,7 +240,7 @@ const unreadLabel = (n) => t.sprintf(/* translators: %d: number of unread messag
       <label v-if="!loaded || threads.length || query || filter !== 'all'" class="section-search search"><Icon name="search" :size="18" /><input v-model="query" type="search" :placeholder="t.__('Search chats', 'membuild-community')" :aria-label="t.__('Search chats', 'membuild-community')" /></label>
 
       <div v-if="!loaded || threads.length || query || filter !== 'all'" class="filters" role="tablist" :aria-label="t.__('Show chats', 'membuild-community')">
-        <button class="filter-pill" v-for="f in FILTERS" :key="f.key" role="tab" :aria-selected="filter === f.key" :class="{ on: filter === f.key }" @click="filter = f.key">{{ f.label }}</button>
+        <button class="filter-pill" v-for="f in FILTERS" :key="f.key" role="tab" :aria-selected="filter === f.key" :class="{ on: filter === f.key }" @click="pick(f.key)">{{ f.label }}</button>
       </div>
 
       <ul class="list" @scroll.passive="onListScroll">
@@ -221,7 +264,8 @@ const unreadLabel = (n) => t.sprintf(/* translators: %d: number of unread messag
           </button>
         </li>
         <li v-if="loadingMore" class="none-here">{{ t.__('Loading…', 'membuild-community') }}</li>
-        <li v-if="loaded && !filtered.length && (threads.length || query || filter !== 'all')" class="none-here">{{ query ? t.__('No chats found.', 'membuild-community') : filter === 'unread' ? t.__('No unread chats.', 'membuild-community') : t.__('No group chats yet.', 'membuild-community') }}</li>
+        <li v-if="error && !filtered.length" class="none-here">{{ error }}</li>
+        <li v-else-if="loaded && !filtered.length && (threads.length || query || filter !== 'all')" class="none-here">{{ query ? t.__('No chats found.', 'membuild-community') : filter === 'unread' ? t.__('No unread chats.', 'membuild-community') : t.__('No group chats yet.', 'membuild-community') }}</li>
         <ThemeSlot v-if="noChats" name="app.empty-state" :data="{ page: 'messages', icon: 'comment', title: t.__('No messages yet', 'membuild-community'), text: t.__('Say hello to someone you met here. Messages are private between you.', 'membuild-community') }">
         <li class="empty-state">
           <span class="empty-state-icon" aria-hidden="true"><Icon name="comment" :size="28" /></span>

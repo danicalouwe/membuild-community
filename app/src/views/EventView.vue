@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
 import { useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { cfg, feature } from '../config.js'
 import { eventList, removePost, setRsvp, updatePost, watchPost } from '../stores/feed.js'
 import Avatar from '../components/Avatar.vue'
@@ -49,7 +49,7 @@ async function load() {
   error.value = ''
   post.value = null
   try {
-    const p = await api.post(props.id)
+    const p = answered(await api.post(props.id))
     if (!p.event) throw Object.assign(new Error(t.__('This event isn’t available.', 'membuild-community')), { status: 404 })
     post.value = p
   } catch (err) {
@@ -72,7 +72,7 @@ const mapsUrl = computed(() => (inPerson.value ? (e.value.place.lat !== null ? d
 async function cancelAll() {
   if (!(await askConfirm({ title: t.__('Cancel every one still to come?', 'membuild-community'), text: t.__('This one and all the later ones in the series are cancelled. Everyone who said they’re going is told.', 'membuild-community'), confirm: t.__('Cancel them all', 'membuild-community'), cancel: t.__('Keep them', 'membuild-community'), danger: true }))) return
   try {
-    const saved = await api.cancelEvent(props.id, 'all')
+    const saved = answered(await api.cancelEvent(props.id, 'all'))
     post.value = saved
     updatePost(props.id, saved)
   } catch (err) {
@@ -137,7 +137,7 @@ async function saveReplay() {
   replayBusy.value = true
   replayError.value = ''
   try {
-    const saved = await api.updateEvent(props.id, { recording: url })
+    const saved = answered(await api.updateEvent(props.id, { recording: url }))
     post.value = saved
     updatePost(props.id, saved)
     replayUrl.value = ''
@@ -175,7 +175,7 @@ async function cancel() {
   closeMenu()
   if (!(await askConfirm({ title: t.__('Cancel this event?', 'membuild-community'), text: t.__('Everyone who said they’re going will be told.', 'membuild-community'), confirm: t.__('Cancel event', 'membuild-community'), cancel: t.__('Keep it', 'membuild-community'), danger: true }))) return
   try {
-    const saved = await api.cancelEvent(props.id)
+    const saved = answered(await api.cancelEvent(props.id))
     post.value = saved
     updatePost(props.id, saved)
   } catch (err) {
@@ -751,16 +751,19 @@ h1 {
     order: 0;
   }
 
-  .pill,
+  .page-status,
   h1 {
     order: 1;
+  }
+
+  .page-status {
+    justify-self: start; /* as wide as its words, as on computers */
   }
 
   .hosted,
   .box {
     order: 3;
   }
-
 }
 
 @media (max-width: 600px) {

@@ -275,7 +275,7 @@ const isFirstWait = (l) => {
           <small>{{ lessonsLabel(m.lessons.length) }}<template v-if="sectionRange(m)"> · {{ sectionRange(m) }}</template></small>
         </header>
         <template v-for="(l, li) in m.lessons" :key="l.id">
-          <button v-if="li > 0 && waitBefore(l)" class="wait inner" :class="{ has: stepOf(l.id).waiting, on: waitLit(l) }" @click="showPeople(l, 'waiting')">
+          <button v-if="li > 0 && waitBefore(l)" class="wait inner tap-44" :class="{ has: stepOf(l.id).waiting, on: waitLit(l) }" @click="showPeople(l, 'waiting')">
             <Icon name="clock" :size="15" /> {{ waitLabel(waitBefore(l), isFirstWait(l)) }}
             <span v-if="stepOf(l.id).waiting" class="chip people"><Icon name="users" :size="14" /> {{ stepOf(l.id).waiting }}</span>
           </button>

@@ -1,11 +1,13 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { cfg } from '../config.js'
+import { useFailedPosts } from '../lib/failedPosts.js'
 import { discussionList, loadMore, refresh } from '../stores/feed.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import PostCard from './PostCard.vue'
 import { t } from '../lib/i18n.js'
+import { showToast } from '../lib/toast.js'
 const CreatePostDialog = defineAsyncComponent(() => import('./CreatePostDialog.vue'))
 
 /**
@@ -49,12 +51,10 @@ const composerPlace = computed(() => ({ course: { id: props.course.id, title: pr
 const open = (draft = null) => (dialog.value = { draft })
 
 // A post that failed to save comes back to the composer it was written in.
-function reopen(e) {
-  const p = e.detail.place
-  if (p && p.course.id === props.course.id && (p.lesson?.id || 0) === (props.lesson?.id || 0)) open(e.detail)
-}
-onMounted(() => window.addEventListener('mbcom:reopen-composer', reopen))
-onBeforeUnmount(() => window.removeEventListener('mbcom:reopen-composer', reopen))
+useFailedPosts({
+  mine: ({ place: p }) => !!p && p.course.id === props.course.id && (p.lesson?.id || 0) === (props.lesson?.id || 0),
+  show: open,
+})
 
 const prompt = computed(() =>
   whole.value ? t.__('Start a conversation about this course…', 'membuild-community') : t.__('Ask a question or share what you learned…', 'membuild-community'),
@@ -99,11 +99,18 @@ async function findFocus() {
     el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' })
     el.classList.add('spotlight')
     setTimeout(() => el.classList.remove('spotlight'), 3600)
-  } else if (list.value.hasMore && !list.value.loading) {
-    loadMore(list.value) // further down the list: bring in the next page and look again
+  } else if (list.value.hasMore && !list.value.loading && !list.value.error) {
+    loadMore(list.value) // further down the list: bring in the next page and look again (not after a failure: Show more posts asks again)
   }
 }
 watch(() => [props.focusPost, list.value.loaded, list.value.items.length, list.value.loading], () => nextTick(findFocus), { immediate: true })
+
+// The button asks for the next posts again after a scroll couldn't load them, so it says why if it fails too.
+async function showMore() {
+  const l = list.value
+  await loadMore(l)
+  if (l.error && root.value && l === list.value) showToast(l.error)
+}
 
 // Infinite scroll: the next page loads as the end comes into view.
 const sentinel = ref(null)
@@ -161,7 +168,7 @@ onBeforeUnmount(() => observer?.disconnect())
       <button v-if="!cfg.community.restriction" class="btn btn-lg btn-dark" @click="open()">{{ t.__('Ask a question', 'membuild-community') }}</button>
     </div>
     <p v-else-if="list.loaded && !list.items.length && !list.pinned.length" class="empty">{{ empty }}</p>
-    <button v-if="list.loaded && list.hasMore && !list.loading" class="more btn btn-ghost" @click="loadMore(list)">{{ t.__('Show more posts', 'membuild-community') }}</button>
+    <button v-if="list.loaded && list.hasMore && !list.loading" class="more btn btn-ghost" @click="showMore">{{ t.__('Show more posts', 'membuild-community') }}</button>
     <div ref="sentinel" class="sentinel" aria-hidden="true" />
 
     <CreatePostDialog v-if="dialog" :place="composerPlace" :draft="dialog.draft" @posted="emit('posted')" @close="dialog = null" />

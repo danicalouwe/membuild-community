@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { api } from '../../api.js'
+import { api, noAnswerError } from '../../api.js'
 import { t } from '../../lib/i18n.js'
 import UsageSharing from './UsageSharing.vue'
 
@@ -15,8 +15,15 @@ const email = ref('')
 const busy = ref(false)
 const result = ref(null) // { ok, message }
 
+const loadError = ref('') // the page couldn't load: say why, not an empty page
 onMounted(async () => {
-  status.value = await api.usage().catch(() => null)
+  try {
+    const res = await api.usage()
+    if (!res) throw noAnswerError() // an answer that isn't data
+    status.value = res
+  } catch (e) {
+    loadError.value = e.message
+  }
   email.value = status.value?.email || status.value?.admin_email || ''
 })
 
@@ -48,6 +55,7 @@ const stop = () => run(() => api.stopUpdates(), t.__('Stopped. MemBuild no longe
     <h2>{{ t.__('News from MemBuild', 'membuild-community') }}</h2>
     <p class="intro">{{ t.__('Hear about new features, and help us decide what to build next.', 'membuild-community') }}</p>
 
+    <p v-if="!status && loadError" class="error-text" role="alert">{{ loadError }}</p>
     <div v-if="status" class="field updates">
       <template v-if="status.subscribed">
         <p class="lead">

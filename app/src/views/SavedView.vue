@@ -23,6 +23,13 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
+// At the end of the list: asks again for what failed, the newest saved ones or the next ones down.
+async function tryAgain() {
+  if (!list.stale) return loadMore(list)
+  window.scrollTo({ top: 0, behavior: 'smooth' }) // where the newest ones are
+  if (!(await refresh(list)) && list.error) showToast(list.error)
+}
+
 // A post that's gone leaves with one tap: nothing is lost, so it doesn't ask first.
 async function removeGone(row) {
   const at = list.items.indexOf(row)
@@ -68,6 +75,10 @@ async function removeGone(row) {
       <PostCard v-else :post="post" />
     </template>
 
+    <p v-if="list.error && shown.length" class="card failed" role="alert">
+      <span class="error-text">{{ t.__('Couldn’t load your saved posts.', 'membuild-community') }}</span>
+      <button class="btn btn-ghost" @click="tryAgain">{{ t.__('Try again', 'membuild-community') }}</button>
+    </p>
     <div ref="sentinel" class="sentinel" aria-hidden="true" />
     <PostSkeleton v-if="list.loaded && list.loading && list.hasMore" />
   </div>

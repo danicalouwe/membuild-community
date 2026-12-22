@@ -1,7 +1,8 @@
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { cfg, feature } from '../config.js'
+import { useFailedPosts } from '../lib/failedPosts.js'
 import { pendingReelFile } from '../lib/pending.js'
 import { topicById } from '../lib/topics.js'
 import Avatar from './Avatar.vue'
@@ -50,10 +51,8 @@ function pickedReel(e) {
   router.push({ name: 'reels' })
 }
 
-// A post that failed to save comes back here with everything restored.
-const reopen = (e) => !e.detail.place && open({ draft: e.detail }) // course posts reopen in their lesson
-onMounted(() => window.addEventListener('mbcom:reopen-composer', reopen))
-onBeforeUnmount(() => window.removeEventListener('mbcom:reopen-composer', reopen))
+// A post that failed to save comes back here with everything restored (course posts reopen in their lesson).
+useFailedPosts({ mine: (draft) => !draft.place, show: (draft) => open({ draft }) })
 </script>
 
 <template>

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
 import { useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import Avatar from '../components/Avatar.vue'
 import Icon from '../components/Icon.vue'
 import ThemeSlot from '../components/ThemeSlot.vue'
@@ -36,6 +36,7 @@ const places = ref([])
 const canEdit = ref(false)
 const loading = ref(true)
 const error = ref('')
+const loadError = ref('') // the places couldn't be read: said in place of the "no places yet" words
 const kind = ref('all')
 const query = ref('')
 const me = ref(null) // { lat, lng } after "Near me"; kept in this page only, never sent anywhere
@@ -68,6 +69,8 @@ watch(() => places.value.length, () => nextTick(measureChips))
 /* ---------- Members on the map ---------- */
 const people = ref([])
 const peopleLoading = ref(true)
+const peopleError = ref('') // the members couldn't be read: said in place of the invite and "nobody here yet"
+let peopleRead = false // read at least once: a later quiet reload that fails leaves the row as it is
 const myMap = ref(null) // { lat, lng, city } when I'm on the map
 const showMembers = ref(false)
 const showPlaces = ref(false)
@@ -149,14 +152,17 @@ const person = computed(() => people.value.find((p) => p.user.id === personId.va
 const sameCity = (a, b) => String(a || '').split(',')[0].trim().toLowerCase() === String(b || '').split(',')[0].trim().toLowerCase()
 const peopleHere = computed(() => (city.value ? people.value.filter((p) => sameCity(p.city, city.value)) : people.value))
 // Nobody on the map anywhere (and not me): the panel shows the invite in place of an empty faces row.
-const noFaces = computed(() => !peopleLoading.value && !people.value.length && !myMap.value)
+const noFaces = computed(() => !peopleLoading.value && !peopleError.value && !people.value.length && !myMap.value)
 async function loadPeople() {
   try {
-    const res = await api.placeMembers()
+    const res = answered(await api.placeMembers())
     people.value = res.items
     myMap.value = res.me
-  } catch {
-    people.value = []
+    peopleError.value = ''
+    peopleRead = true
+  } catch (err) {
+    // Never read: the row says why. Read before: what's on screen stays (the faces, or the invite).
+    if (!peopleRead) peopleError.value = err.message
   }
   peopleLoading.value = false
 }
@@ -204,7 +210,7 @@ async function findMe() {
   if (meCity.value.trim().length < 2) return (meError.value = t.__('Type your city first.', 'membuild-community'))
   meBusy.value = true
   try {
-    meMatches.value = (await api.geocode(meCity.value.trim())).items
+    meMatches.value = answered(await api.geocode(meCity.value.trim())).items
     if (!meMatches.value.length) meError.value = t.__('No match. Try the city and its state or country.', 'membuild-community')
   } catch (err) {
     // This window has no pin to drop, so the map search's own hint is left out here.
@@ -216,7 +222,7 @@ async function findMe() {
 async function pickMe(m) {
   meBusy.value = true
   try {
-    myMap.value = (await api.showMeOnMap({ lat: m.lat, lng: m.lng, city: meCity.value.trim() })).me
+    myMap.value = answered(await api.showMeOnMap({ lat: m.lat, lng: m.lng, city: meCity.value.trim() })).me
     meOpen.value = false
     await loadPeople()
     fitMap()
@@ -236,6 +242,8 @@ async function hideMe() {
   }
   myMap.value = null
   meOpen.value = false
+  // Off the map now, even if reading the members again fails (the other faces stay).
+  people.value = people.value.filter((p) => p.user.id !== cfg.user.id)
   await loadPeople()
 }
 
@@ -255,12 +263,16 @@ function openNews() {
   newsEnds.value = d.toISOString().slice(0, 10)
 }
 async function sendNews() {
+  const id = detail.value?.id // read now: the place may be closed while the request runs
+  if (!id) return (newsOpen.value = false) // the place was closed behind the window: nothing to share it on
   newsBusy.value = true
   newsError.value = ''
   try {
-    await api.addPlaceNews(detail.value.id, { text: newsText.value.trim(), ends_on: newsEnds.value })
+    await api.addPlaceNews(id, { text: newsText.value.trim(), ends_on: newsEnds.value })
     newsOpen.value = false
-    detail.value = await api.place(detail.value.id)
+    // Sent. If reading the place again fails, what's on screen stays.
+    const fresh = await api.place(id).catch(() => null)
+    if (fresh && detail.value?.id === id) detail.value = fresh
     load()
   } catch (err) {
     newsError.value = err.message
@@ -321,12 +333,13 @@ const pendingCount = computed(() => pending.value.length + news.value.length)
 
 async function load() {
   try {
-    const res = await api.places()
+    const res = answered(await api.places())
     places.value = res.items
     canEdit.value = res.can_edit
-    if (res.can_edit) news.value = (await api.pendingPlaceNews().catch(() => ({ items: [] }))).items
+    loadError.value = ''
+    if (res.can_edit) news.value = (await api.pendingPlaceNews().catch(() => null))?.items || []
   } catch (err) {
-    error.value = err.message
+    loadError.value = err.message
   } finally {
     loading.value = false
   }
@@ -338,6 +351,9 @@ onMounted(() => {
 
 const pending = computed(() => places.value.filter((p) => p.status === 'pending'))
 const view = ref('places') // 'places' | 'pending'
+// Under the panel: why the places didn't load, said once (not again when the Members row above already says the same).
+const saidAbove = computed(() => membersOn.value && panelOpen.value && !noMatch.value && peopleError.value === loadError.value)
+const bottomError = computed(() => (loadError.value && !saidAbove.value ? loadError.value : error.value))
 const city = ref('') // picked from the search: only what's there
 // Big communities: the panel draws cards and faces a batch at a time as you scroll,
 // so a thousand places don't all land on the page at once (the map still has every pin).
@@ -381,6 +397,8 @@ onDeactivated(() => {
 })
 onActivated(() => {
   if (!leftAt) return // the first showing is onMounted's
+  if (missed && missed === props.placeId) readPlace(missed)
+  missed = 0
   nextTick(() => panelEl.value && (panelEl.value.scrollTop = panelY))
   mapRef.value?.wake()
   if (Date.now() - leftAt > 60000) {
@@ -506,17 +524,25 @@ watch(
 )
 
 // The open place: from the list right away, then with its members.
+let missed = 0 // a place that failed to open while they were on another page: read again when they come back
+async function readPlace(id) {
+  try {
+    const full = answered(await api.place(id))
+    if (props.placeId === id) detail.value = full
+  } catch (err) {
+    if (props.placeId !== id) return // they've moved on to another place, or back to the list
+    // On another page (this one is kept in memory, with its last place): leave them there.
+    if (router.currentRoute.value.name !== 'places') return (missed = id)
+    if (err.status !== 404) showToast(err.message) // gone is plain enough; anything else says why
+    router.replace('/places')
+  }
+}
 watch(
   () => props.placeId,
-  async (id) => {
+  (id) => {
+    missed = 0
     detail.value = id ? places.value.find((p) => p.id === id) || null : null
-    if (!id) return
-    try {
-      const full = await api.place(id)
-      if (props.placeId === id) detail.value = full
-    } catch {
-      router.replace('/places')
-    }
+    if (id) readPlace(id)
   },
   { immediate: true },
 )
@@ -553,7 +579,7 @@ async function toggleGoing(place) {
   try {
     let res
     try {
-      res = place.going ? await api.notGoing(place.id) : await api.going(place.id)
+      res = answered(place.going ? await api.notGoing(place.id) : await api.going(place.id))
     } catch (err) {
       showToast(err.message) // not saved: say so, and the button stays as it was
       return
@@ -568,7 +594,7 @@ async function toggleGoing(place) {
 }
 async function approve(place) {
   let res
-  if (await tryIt(`place${place.id}`, async () => (res = await api.updatePlace(place.id, { status: 'published' })))) replace(res)
+  if (await tryIt(`place${place.id}`, async () => (res = answered(await api.updatePlace(place.id, { status: 'published' }))))) replace(res)
 }
 async function remove(place) {
   if (!(await askConfirm({ title: t.sprintf(/* translators: %s: place name */ t.__('Remove “%s” from Places?', 'membuild-community'), place.name), confirm: t.__('Remove', 'membuild-community'), danger: true }))) return
@@ -732,7 +758,7 @@ const tapped = computed(() => (showMap.value && props.placeId ? places.value.fin
         </div>
         <template v-else-if="membersOn">
           <header class="ph">
-            <h2>{{ t.__('Members', 'membuild-community') }}<template v-if="!peopleLoading"> · {{ peopleHere.length }}</template></h2>
+            <h2>{{ t.__('Members', 'membuild-community') }}<template v-if="!peopleLoading && !peopleError"> · {{ peopleHere.length }}</template></h2>
             <button class="link" @click="openMe"><span class="lg">{{ myMap ? t.__('You’re on the map · Change', 'membuild-community') : t.__('Show me on the map', 'membuild-community') }}</span><span class="sm">{{ myMap ? t.__('Change', 'membuild-community') : t.__('Show me', 'membuild-community') }}</span></button>
           </header>
           <div v-if="panelOpen" class="faces-row" :class="{ wrap: !placesOn }" @scroll.passive="scrolledAway" @wheel="sideways">
@@ -743,13 +769,14 @@ const tapped = computed(() => (showMap.value && props.placeId ? places.value.fin
             </button>
             <span v-if="peopleHere.length > moreFaces.n.value" :key="moreFaces.n.value" :ref="(el) => (moreFaces.spot.value = el)" class="more-spot" aria-hidden="true" />
             <template v-if="peopleLoading"><span v-for="n in 8" :key="`sk${n}`" class="mface mface-sk sk-wait" aria-hidden="true"><span class="skeleton" /><i class="skeleton" /><i class="skeleton" /></span></template>
+            <p v-else-if="peopleError" class="error-text" role="status">{{ peopleError }}</p>
             <p v-else-if="!peopleHere.length" class="empty-note">{{ t.__('Nobody’s on the map here yet.', 'membuild-community') }}</p>
           </div>
         </template>
         <template v-if="placesOn">
         <header class="ph" :class="{ second: membersOn && !noFaces }">
-          <h2 v-if="city">{{ t.sprintf(/* translators: %s: a city */ t.__('In %s', 'membuild-community'), city) }} · {{ shown.length }}</h2>
-          <h2 v-else>{{ t.__('Places', 'membuild-community') }}<template v-if="!loading"> · {{ shown.length }}</template></h2>
+          <h2 v-if="city">{{ t.sprintf(/* translators: %s: a city */ t.__('In %s', 'membuild-community'), city) }}<template v-if="!(loadError && !places.length)"> · {{ shown.length }}</template></h2>
+          <h2 v-else>{{ t.__('Places', 'membuild-community') }}<template v-if="!loading && !(loadError && !places.length)"> · {{ shown.length }}</template></h2>
           <button v-if="city" class="link" @click="clearSearch">{{ t.__('Show everywhere', 'membuild-community') }}</button>
           <button v-else class="link" @click="form = { place: null }"><Icon name="plus" :size="16" /> {{ canEdit ? t.__('Add a place', 'membuild-community') : t.__('Suggest a place', 'membuild-community') }}</button>
         </header>
@@ -771,14 +798,14 @@ const tapped = computed(() => (showMap.value && props.placeId ? places.value.fin
           </ThemeSlot>
           </template>
           <span v-if="shown.length > morePlaces.n.value" :key="morePlaces.n.value" :ref="(el) => (morePlaces.spot.value = el)" class="more-spot" aria-hidden="true" />
-          <div v-if="!loading && !shown.length" class="empty-note">
+          <div v-if="!loading && !shown.length && !(loadError && !places.length)" class="empty-note">
             <template v-if="places.length">{{ t.__('No places here yet.', 'membuild-community') }}</template>
             <template v-else>{{ canEdit ? t.__('Add the spots where members meet, partners with a member perk, or venues for your events.', 'membuild-community') : t.__('Know a good spot for members? Suggest it.', 'membuild-community') }}</template>
           </div>
         </div>
         </template>
       </template>
-      <p v-if="error" class="error-text" role="status">{{ error }}</p>
+      <p v-if="bottomError" class="error-text" role="status">{{ bottomError }}</p>
     </section>
 
     <!-- One place, in a column on the left; the map beside it. -->
@@ -1580,6 +1607,8 @@ button.pc:hover {
 .pcard-top span {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere; /* a level's name can be one long word */
 }
 
 .pcard-top strong {

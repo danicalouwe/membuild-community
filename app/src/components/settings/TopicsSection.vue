@@ -302,6 +302,7 @@ const colorLabel = (i) => t.sprintf(/* translators: %d: colour number */ t.__('C
 .tp-words small {
   color: var(--text-2);
   font-size: var(--fs-md);
+  overflow-wrap: anywhere; /* a 120-letter description with no spaces wraps too */
 }
 
 .tp-colors {
@@ -357,6 +358,7 @@ const colorLabel = (i) => t.sprintf(/* translators: %d: colour number */ t.__('C
   margin: 0;
   padding: 28px 22px 4px;
   font-size: var(--fs-5xl);
+  overflow-wrap: anywhere; /* "Delete (a 40-letter topic name)?" wraps instead of being cut off */
 }
 
 .dlg {

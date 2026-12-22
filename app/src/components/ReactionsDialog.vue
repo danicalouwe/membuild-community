@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { compactNumber } from '../lib/time.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
@@ -23,6 +23,7 @@ const total = ref(0)
 const items = ref([])
 const nextPage = ref(null)
 const loading = ref(false)
+const error = ref('') // why the list couldn't load
 
 const tabs = computed(() => Object.entries(counts.value).sort((a, b) => b[1] - a[1]))
 
@@ -30,20 +31,23 @@ const latest = useLatest()
 async function load(reset = true) {
   const current = latest() // switching tabs mid-load: only the newest answer counts
   loading.value = true
+  error.value = ''
   try {
-    const res = await api.postReactions(props.post.id, { type: tab.value, page: reset ? 1 : nextPage.value })
+    const res = answered(await api.postReactions(props.post.id, { type: tab.value, page: reset ? 1 : nextPage.value }))
     if (!current()) return
     counts.value = res.counts
     total.value = res.total
     items.value = reset ? res.items : [...items.value, ...res.items]
     nextPage.value = res.next_page
+  } catch (err) {
+    if (current()) error.value = err.message
   } finally {
     if (current()) loading.value = false
   }
 }
 
 function select(type) {
-  if (tab.value === type) return
+  if (tab.value === type && !error.value) return // the lit tab asks again when it couldn't load
   tab.value = type
   items.value = []
   load(true)
@@ -93,7 +97,7 @@ onMounted(() => load(true))
         <div class="skeleton" style="width: 48px; height: 48px; border-radius: 50%" />
         <div class="skeleton" style="width: 40%; height: 14px" />
       </div>
-      <p v-if="!loading && !items.length" class="empty">{{ t.__('No reactions yet.', 'membuild-community') }}</p>
+      <p v-if="!loading && (error || !items.length)" class="empty">{{ error || t.__('No reactions yet.', 'membuild-community') }}</p>
     </div>
   </BaseDialog>
 </template>

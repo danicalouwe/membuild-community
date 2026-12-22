@@ -1,6 +1,6 @@
 <script setup>
 import { cfg } from '../config.js'
-import { computed, nextTick, onActivated, onDeactivated, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api.js'
 import Avatar from '../components/Avatar.vue'
@@ -45,6 +45,7 @@ onActivated(async () => {
   if (!res) return
   courses.value = res.items
   canManage.value = res.can_manage
+  error.value = '' // the first load failed, this one worked: the courses show without the old message
 })
 
 // "See it as a member": owners check the Classroom without their tools and drafts.
@@ -100,6 +101,10 @@ const FILTERS = computed(() => [
   { key: 'going', label: t.__('In progress', 'membuild-community'), n: counts.value.going },
   { key: 'done', label: t.__('Completed', 'membuild-community'), n: counts.value.done },
 ])
+// The pills hide when nothing is started or finished (a member undid their lessons): show All again.
+watch(counts, (c) => {
+  if (!c.going && !c.done) filter.value = 'all'
+})
 const filtered = computed(() => (filter.value === 'all' ? visible.value : visible.value.filter((c) => stateOf(c) === filter.value)))
 
 // Twelve at first (four rows of three), then Show more.

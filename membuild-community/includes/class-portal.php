@@ -223,6 +223,7 @@ class Portal {
 				'editUrl' => current_user_can( 'edit_theme_options' ) ? Menu::edit_url() : '',
 			),
 			'user'     => Helpers::user( wp_get_current_user() ),
+			'myZone'   => Email::zone( get_current_user_id() ), // the time zone saved for my event emails: the app sends the device's when it differs
 			'canModerate' => Helpers::can_moderate(),
 			'firstRun'    => First_Run::config(),
 			'billing'     => Fluent_Cart::billing_count( get_current_user_id() ), // the menu's Billing (null: FluentCart off or nothing sold)

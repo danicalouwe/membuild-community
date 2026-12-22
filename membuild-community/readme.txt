@@ -4,7 +4,7 @@ Tags: community, social network, courses, membership, gamification
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.24.8
+Stable tag: 1.24.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -268,6 +268,23 @@ The community app is written in Vue and compiled into `assets/build/`. Its full,
 5. Community settings.
 
 == Changelog ==
+
+= 1.24.9 =
+* New: event emails (reminders and the rest) also show the event in each member's own time, when it differs from the event's. The app notes each member's time zone when they open it.
+* Fixed: when something can't load (no connection, a server error), the page now says why. Before, some showed an empty list, false words like "No members yet." or "Seen by 0", or stayed on Loading for good. This covers Alerts, Members, Messages, Reels, stories, Places, events, profiles, Saved posts, Search, comments, lessons, the Classroom, Moderation and Settings. Home, Saved posts, Reels, Search and profiles have Try again.
+* Fixed: a post that couldn't be sent is no longer lost while you write another one, or after Share on Home from a course or certificate. It comes back with its own topic and video choice.
+* Fixed: a private reply to a story stays with the story it was written to, instead of moving to the next person's.
+* Fixed: a video story after a paused one plays, and the stories no longer stay paused after their menu or a reply.
+* Fixed: a post opened from an alert or a link shows your Like and the comment count as they change.
+* Fixed: in New message, typing a name and pressing Enter straight away picks that person, not the first one in the list.
+* Fixed: after a quiz, Next lesson opens the next lesson, not its quiz. A lesson that failed to load can be opened again without a reload.
+* Fixed: lists no longer show the answer for a tab you already left, in Alerts and Moderation, and a double press on Mute or Ban sends it once.
+* Fixed: in Settings › Memberships, a step that fails says so in the window you are in.
+* Fixed: in New event with Repeats on, clearing the date or start time no longer makes the whole form disappear. Switching between Online, In person and Both with an empty date no longer puts a false entry on the Problems page.
+* Fixed: on the Leaderboard, if a tab can't load, the tab of the list still on screen stays lit.
+* Fixed: very long words with no spaces wrap instead of running off the screen, in level names, certificates, topics, memberships, the login pages and the course builder.
+* Fixed: on phones, "Download the row" on Import's check page and the "Wait 7 days" pills on the Course map are easier to tap, and the tag above an event's title is as wide as its words again.
+* Fixed: menus for adding a role or a membership close with Escape or a click elsewhere. Screen readers now say which person, feeling or reaction you picked, and the keyboard keeps its place in three more windows.
 
 = 1.24.8 =
 * Fixed: in New message on phones, a tap anywhere on a picked person's name takes them off, not only the small x.

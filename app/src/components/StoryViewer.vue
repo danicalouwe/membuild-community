@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { stories, markSeen, removeStory } from '../stores/stories.js'
 import { timeAgo } from '../lib/time.js'
 import { storyBg } from '../lib/postStyle.js'
@@ -32,6 +32,7 @@ const refused = ref(false)
 const muted = computed(() => soundChoice.value === 'off' || refused.value)
 const showViewers = ref(false)
 const viewers = ref(null)
+const viewersError = ref('') // why the list couldn't load
 const burst = ref(null)
 const menu = ref(false)
 const bars = [] // progress bar elements, written directly each frame (not reactive)
@@ -60,15 +61,38 @@ function firstUnseen(g) {
 }
 
 let startedFor = null // the story whose video was already asked to play
+const drafts = new Map() // story id → a reply written to it and not sent
+let movingCursor = false
+let boxFor = null // the story the words in the reply box were written to
 
 function show(g, s) {
   startedFor = null
   gi.value = g
   si.value = s
+  const id = story.value?.id
+  if (id !== boxFor) {
+    // A reply stays with the story it was written to: the next one, often someone else's, starts with an
+    // empty box and plays. Going back finds the words again, and the story plays until the box is used.
+    const held = !replying.value && !!replyBox.value && document.activeElement === replyBox.value
+    drafts.set(boxFor, replyText.value)
+    replyText.value = drafts.get(id) || ''
+    replying.value = false
+    boxFor = id
+    // The cursor was still in the box after a reply was sent: it goes along to the new story's box.
+    if (held) {
+      nextTick(() => {
+        movingCursor = true
+        replyBox.value?.focus({ preventScroll: true })
+        movingCursor = false
+      })
+    }
+  }
   elapsed = 0
   ready.value = story.value?.kind === 'text'
   paintProgress(0)
+  if (menu.value) paused.value = false // the story waited for its ⋯ menu, which closes here
   menu.value = false
+  showViewers.value = false // the Seen by list was the last story's (an arrow key moves on with it open)
   if (story.value) markSeen(group.value, story.value)
   preloadNext()
   const v = video.value
@@ -154,8 +178,11 @@ function tick(ts) {
 watch([paused, showViewers, ready, replying], () => {
   const v = video.value
   if (!v || !isVideo.value) return
-  if (paused.value || showViewers.value || replying.value) v.pause()
-  else if (ready.value) v.play().catch(() => {})
+  if (paused.value || showViewers.value || replying.value) {
+    v.pause()
+    if (!ready.value) startedFor = null // stopped before it began, so it has to be asked to play again (#247)
+  } else if (ready.value) v.play().catch(() => {})
+  else startVideo()
 })
 
 function startVideo() {
@@ -239,6 +266,18 @@ async function react(type) {
   api.reactStory(s.id, type).catch(() => {})
 }
 
+// Not v-model: it waits while a phone's keyboard is still composing a word, and would then write the words
+// into the next story's box. Each story has its own box (its key), which says which story it belongs to.
+function typed(e) {
+  const id = Number(e.target.dataset.story)
+  if (id !== story.value?.id) return drafts.set(id, e.target.value)
+  replyText.value = e.target.value
+  replying.value = true
+}
+function leftBox(e) {
+  if (Number(e.target.dataset.story) === story.value?.id) replying.value = !!replyText.value.trim()
+}
+
 /** A private reply goes to the story's author in Messages, with a thumbnail of the story. */
 async function sendReply() {
   const text = replyText.value.trim()
@@ -256,7 +295,7 @@ async function sendReply() {
       replyText.value = text
       replying.value = true // the story waits, as it does while a reply is being typed
       nextTick(() => replyBox.value?.focus()) // back in the box, so leaving it lets the story play on
-    }
+    } else if (story.value?.id !== s.id && !drafts.get(s.id)) drafts.set(s.id, text) // there when they go back
     showToast(t.__('Your reply could not be sent.', 'membuild-community'))
   })
 }
@@ -264,7 +303,14 @@ async function sendReply() {
 async function openViewers() {
   showViewers.value = true
   viewers.value = null
-  viewers.value = await api.storyViewers(story.value.id).catch(() => ({ count: 0, items: [] }))
+  viewersError.value = ''
+  const id = story.value.id
+  try {
+    const res = answered(await api.storyViewers(id))
+    if (story.value?.id === id) viewers.value = res
+  } catch (err) {
+    if (story.value?.id === id) viewersError.value = err.message
+  }
 }
 
 async function remove() {
@@ -399,14 +445,16 @@ function setSound(on) {
           <div v-else class="others">
             <form class="reply" @submit.prevent="sendReply">
               <input
+                :key="story.id"
                 ref="replyBox"
-                v-model="replyText"
+                :value="replyText"
+                :data-story="story.id"
                 maxlength="1000"
                 :placeholder="t.sprintf(t.__('Reply to %s…', 'membuild-community'), group.author.name.split(' ')[0])"
                 :aria-label="t.__('Reply privately', 'membuild-community')"
-                @focus="replying = true"
-                @input="replying = true"
-                @blur="replying = !!replyText.trim()"
+                @focus="replying = !movingCursor"
+                @input="typed"
+                @blur="leftBox"
               />
               <button v-if="replyText.trim()" type="submit" :aria-label="t.__('Send reply', 'membuild-community')"><Icon name="send" :size="20" /></button>
             </form>
@@ -431,7 +479,7 @@ function setSound(on) {
             </header>
             <p class="sheet-note">{{ t.__('Only you can see this list.', 'membuild-community') }}</p>
             <ul class="seen-list">
-              <template v-if="!viewers">
+              <template v-if="!viewers && !viewersError">
                 <li v-for="n in 4" :key="`sk${n}`" class="viewer-row"><span class="skeleton" style="width: 44px; height: 44px; border-radius: 50%" /><span style="flex: 1"><span class="skeleton" style="display: block; width: 50%; height: 15px" /><span class="skeleton" style="display: block; width: 30%; height: 12px; margin-top: 6px" /></span></li>
               </template>
               <li v-for="v in viewers?.items || []" :key="v.user.id" class="viewer-row">
@@ -440,7 +488,7 @@ function setSound(on) {
                 <ReactionBadge v-if="v.reaction" :type="v.reaction" :size="26" />
               </li>
             </ul>
-            <p v-if="viewers && !viewers.items.length" class="sheet-empty">{{ t.__('No one has seen it yet.', 'membuild-community') }}</p>
+            <p v-if="viewersError || (viewers && !viewers.items.length)" class="sheet-empty">{{ viewersError || t.__('No one has seen it yet.', 'membuild-community') }}</p>
           </div>
         </div>
       </Transition>

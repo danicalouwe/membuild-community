@@ -929,7 +929,7 @@ const stepNo = computed(() => ({ choose: 1, check: 2, progress: 3, done: 4 })[sc
           <div v-for="(it, i) in report.items" :key="i" class="im-line">
             <span class="im-words">
               <strong>{{ it.title }}</strong>
-              <small v-if="it.sub">{{ it.sub }} <button v-if="it.download" type="button" class="im-link" @click="downloadBad">{{ t._n('Download the row', 'Download the rows', report.invalid.length, 'membuild-community') }}</button></small>
+              <small v-if="it.sub">{{ it.sub }} <button v-if="it.download" type="button" class="im-link tap-44" @click="downloadBad">{{ t._n('Download the row', 'Download the rows', report.invalid.length, 'membuild-community') }}</button></small>
             </span>
             <span class="status-tag" :class="tagClass(it.tag)">{{ tagText(it.tag) }}</span>
           </div>

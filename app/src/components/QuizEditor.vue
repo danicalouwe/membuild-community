@@ -86,7 +86,8 @@ function pick(type) {
 /* ---------- One row's ⋯ menu ---------- */
 const menuFor = ref(null)
 const { open: rowMenu, root: rowRoot, trigger: rowTrigger, list: rowList, toggle: toggleRow, close: closeRow, onKeydown: onRowKey } = useMenu()
-watch(rowMenu, (open) => !open && (menuFor.value = null))
+// At once (sync): a late reset would wipe the row just picked when one row's menu closes for another's (#214).
+watch(rowMenu, (open) => !open && (menuFor.value = null), { flush: 'sync' })
 function rowMenuToggle(e, q) {
   if (rowMenu.value && menuFor.value !== q.id) closeRow({ focus: false })
   menuFor.value = q.id
@@ -115,7 +116,8 @@ let dragging = null
 const moveFor = ref(null)
 // Move up / Move down is a menu like the ⋯ one: Escape or a click outside closes it.
 const { open: moveMenu, root: moveRoot, trigger: moveTrigger, list: moveList, toggle: toggleMove, close: closeMove, onKeydown: onMoveKey } = useMenu()
-watch(moveMenu, (open) => !open && (moveFor.value = null))
+// At once (sync): a late reset would wipe the row just picked when one row's menu closes for another's (#214).
+watch(moveMenu, (open) => !open && (moveFor.value = null), { flush: 'sync' })
 function moveToggle(e, q) {
   if (moveMenu.value && moveFor.value !== q.id) closeMove({ focus: false })
   moveFor.value = q.id

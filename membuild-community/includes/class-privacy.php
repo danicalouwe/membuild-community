@@ -77,6 +77,7 @@ class Privacy {
 					array( 'name' => __( 'Points', 'membuild-community' ), 'value' => (string) $stats['points'] ),
 					array( 'name' => __( 'Private messages sent', 'membuild-community' ), 'value' => (string) $sent ),
 					array( 'name' => __( 'Email preferences', 'membuild-community' ), 'value' => wp_json_encode( Email::prefs( $id ) ) ),
+					array( 'name' => __( 'Time zone for event emails', 'membuild-community' ), 'value' => Email::zone( $id ) ),
 					array( 'name' => __( 'Member groups', 'membuild-community' ), 'value' => implode( ', ', array_map( fn( $g ) => Access::groups()[ $g ]['name'] ?? '', Access::member_groups( $id ) ) ) ),
 				),
 			);
@@ -205,7 +206,7 @@ class Privacy {
 		// Reports about them stay for the moderators' records, without the copies of their words, bio or name.
 		$removed += (int) $wpdb->query( $wpdb->prepare( 'UPDATE %i SET reported_content = NULL, reported_name = NULL WHERE author_id = %d AND ( reported_content IS NOT NULL OR reported_name IS NOT NULL )', Install::table( 'reports' ), $id ) );
 		$removed += (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE user_id = %d OR blocked_id = %d', Install::table( 'blocks' ), $id, $id ) );
-		foreach ( array( 'mbcom_bio', 'mbcom_avatar_url', 'mbcom_cover_url', 'mbcom_location', Rest_Places::MAP_META, 'mbcom_seen_at', 'mbcom_hide_online', 'mbcom_email_prefs', 'mbcom_email_last', 'mbcom_last_active', Moderation::META ) as $key ) {
+		foreach ( array( 'mbcom_bio', 'mbcom_avatar_url', 'mbcom_cover_url', 'mbcom_location', Rest_Places::MAP_META, 'mbcom_seen_at', 'mbcom_hide_online', 'mbcom_email_prefs', 'mbcom_email_last', 'mbcom_last_active', Email::ZONE, Moderation::META ) as $key ) {
 			$removed += delete_user_meta( $id, $key ) ? 1 : 0;
 		}
 		return array(
@@ -225,7 +226,7 @@ class Privacy {
 		$text = '<p class="privacy-policy-tutorial">' . esc_html__( 'Suggested text for the community. Edit it to match how you run your community.', 'membuild-community' ) . '</p>'
 			. '<p><strong class="privacy-policy-tutorial">' . esc_html__( 'Suggested text:', 'membuild-community' ) . '</strong> '
 			. esc_html__( 'When you take part in our community we store what you share there: your profile, posts, comments, reactions, poll votes, saved posts, stories, messages, course progress and points. Messages are private between the people in a chat and are stored encrypted. They are not shown to site admins in the community, and message text is never included in emails; the site’s owner holds the encryption key, so someone with full access to the site’s server and database could read them. If you report a post or comment, moderators see your report and note. You can ask us for a copy of your data or ask us to erase it.', 'membuild-community' )
-			. '</p><p>' . esc_html__( 'If a member posts a YouTube or Vimeo link, the site fetches the video’s public details from that service and the video plays in their player. If email notifications are on, your email address and the notification are sent through the site’s email service. If Bunny Stream is turned on, videos you upload are stored with Bunny.net. Members without their own profile photo are shown with their Gravatar, which sends a hashed form of their email address to Gravatar.com.', 'membuild-community' ) . '</p>';
+			. '</p><p>' . esc_html__( 'If a member posts a YouTube or Vimeo link, the site fetches the video’s public details from that service and the video plays in their player. If email notifications are on, your email address and the notification are sent through the site’s email service. We keep the time zone of the device you use the community on, so event emails can show the time where you are; other members never see it. If Bunny Stream is turned on, videos you upload are stored with Bunny.net. Members without their own profile photo are shown with their Gravatar, which sends a hashed form of their email address to Gravatar.com.', 'membuild-community' ) . '</p>';
 		wp_add_privacy_policy_content( __( 'MemBuild - Community', 'membuild-community' ), wp_kses_post( $text ) );
 	}
 }

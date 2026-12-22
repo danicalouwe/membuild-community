@@ -15,7 +15,10 @@ const busy = ref(false)
 const result = ref(null) // { ok, message }
 
 onMounted(async () => {
-  if (!status.value) status.value = await api.usage().catch(() => null)
+  if (status.value) return
+  // The page around this asks too: an answer of ours that fails never wipes the one it got.
+  const res = await api.usage().catch(() => null)
+  if (res && !status.value) status.value = res
 })
 
 const lastSent = computed(() =>

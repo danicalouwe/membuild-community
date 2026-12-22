@@ -34,7 +34,8 @@ const finished = (c) => t.sprintf(/* translators: %s: a date */ t.__('Finished %
 
 const menuFor = ref(null)
 const { open: menu, root: menuRoot, trigger: menuTrigger, list: menuList, toggle, close: closeMenu, onKeydown } = useMenu()
-watch(menu, (o) => !o && (menuFor.value = null))
+// At once (sync): a late reset would wipe the row just picked when one row's menu closes for another's (#214).
+watch(menu, (o) => !o && (menuFor.value = null), { flush: 'sync' })
 function toggleFor(e, c) {
   if (menu.value && menuFor.value !== c.id) closeMenu({ focus: false })
   menuFor.value = c.id

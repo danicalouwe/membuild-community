@@ -8,6 +8,7 @@ import { showToast } from '../lib/toast.js'
 import { forgetTopicLists, insertPost, markPosted, removePost, replacePost, updatePost } from '../stores/feed.js'
 import { postableTopics, topicById, topics } from '../lib/topics.js'
 import { startAttachment, startGif } from '../lib/attachments.js'
+import { giveBack, usePostWindow } from '../lib/failedPosts.js'
 import { giphyOn } from '../lib/giphy.js'
 import { pointsMayHaveChanged } from '../stores/me.js'
 import { BACKGROUNDS, BACKGROUND_MAX, FEELINGS } from '../lib/postStyle.js'
@@ -69,7 +70,7 @@ const keptMedia = props.edit?.media.length || 0
 /* A pasted YouTube or Vimeo link shows the video right away, like Facebook's link preview. */
 const VIDEO_LINK = /https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?[^\s]*v=|shorts\/|live\/|embed\/)|youtu\.be\/|vimeo\.com\/)[^\s]+/i
 const link = ref(null) // { url, media, loading }
-const dismissed = ref('') // the link whose preview the author closed
+const dismissed = ref(props.draft?.dismissed || '') // the link whose preview the author closed
 let linkTimer = null
 watch(text, (value) => {
   if (props.edit || attachments.value.length || pollOn.value) return
@@ -101,6 +102,8 @@ function toggleEmoji(e) {
 const feelingQuery = ref('')
 const dragging = ref(false)
 const textarea = ref(null)
+const feelingHead = ref(null)
+const feelingBtn = ref(null)
 const fileInput = ref(null)
 let localKey = 0
 
@@ -157,7 +160,7 @@ const feelingList = computed(() =>
   Object.entries(FEELINGS).filter(([, f]) => f.label.includes(feelingQuery.value.trim().toLowerCase())),
 )
 // The topic: never required. It starts as the one Home is filtered to (or the post's own when editing).
-const topicId = ref(props.edit ? props.edit.topic?.id || 0 : props.draft?.topic || props.topic || 0)
+const topicId = ref(props.edit ? props.edit.topic?.id || 0 : props.draft ? props.draft.topic || 0 : props.topic || 0)
 const topicPicker = ref(false)
 const topicChoices = computed(() => postableTopics.value)
 const chosenTopic = computed(() => topicById(topicId.value))
@@ -245,6 +248,26 @@ function insertEmoji(emoji) {
   nextTick(() => {
     el?.focus()
     el?.setSelectionRange(start + emoji.length, start + emoji.length)
+  })
+}
+
+// The button pressed goes away with its view, so the keyboard's place is carried over: to the list's
+// heading on the way in (like a quiz's next question, #172), back to the button that opened it on the way out.
+let feelingFromName = false
+function openFeeling(fromName = false) {
+  feelingFromName = fromName === true
+  view.value = 'feeling'
+  nextTick(() => feelingHead.value?.focus({ preventScroll: true }))
+}
+function leaveFeeling() {
+  view.value = 'main'
+  nextTick(() => {
+    // The feeling's name beside yours, or the Feeling button under the text. A poll post being edited has no such button.
+    const name = panel.value?.querySelector('.who .link')
+    const button = feelingBtn.value?.getClientRects().length ? feelingBtn.value : null
+    // Scrolled into sight: a long post puts the Feeling button below the fold when the main view comes back.
+    const target = (feelingFromName && name) || button || name || panel.value
+    target?.focus()
   })
 }
 
@@ -344,11 +367,7 @@ async function submit() {
   } catch (err) {
     removePost(key)
     // Reopen with everything restored, so nothing the member wrote is lost.
-    window.dispatchEvent(
-      new CustomEvent('mbcom:reopen-composer', {
-        detail: { text: text.value.trim(), share, attachments: items, background: chosenBg, feeling: chosenFeeling, error: err.message, place, topic: topicId.value, poll: pollOn.value ? poll.value : null },
-      }),
-    )
+    giveBack({ text: text.value.trim(), dismissed: dismissed.value, share, attachments: items, background: chosenBg, feeling: chosenFeeling, error: err.message, place, topic: topicId.value, poll: pollOn.value ? poll.value : null })
   }
 }
 
@@ -386,11 +405,12 @@ async function saveEdit() {
 function onEscape() {
   if (topicPicker.value && view.value === 'main') topicPicker.value = false // (it only shows on the main view)
   else if (showEmoji.value) showEmoji.value = false
-  else if (view.value === 'feeling') view.value = 'main'
+  else if (view.value === 'feeling') leaveFeeling()
   else close()
 }
 const panel = ref(null)
 useDialog(panel, { onClose: onEscape })
+usePostWindow()
 
 function onKey(e) {
   if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || confirmState.open) return
@@ -438,7 +458,7 @@ const keptLabel = (n) => t.sprintf(/* translators: %d: number of photos already 
                     <strong v-if="p.slot === 1">{{ cfg.user.name }}</strong>
                     <span v-else class="feeling-inline"
                       ><template v-if="p.slot === 2">{{ FEELINGS[feeling].emoji }}</template
-                      ><button v-else-if="p.slot === 3" class="link" @click="view = 'feeling'">{{ FEELINGS[feeling].label }}</button
+                      ><button v-else-if="p.slot === 3" class="link" @click="openFeeling(true)">{{ FEELINGS[feeling].label }}</button
                       ><template v-else>{{ p.text }}</template></span
                     >
                   </template>
@@ -545,7 +565,7 @@ const keptLabel = (n) => t.sprintf(/* translators: %d: number of photos already 
                 <button v-if="!edit && giphyOn()" class="add-icon gif" :class="{ dim: pollOn }" :aria-label="t.__('GIF', 'membuild-community')" :title="t.__('GIF', 'membuild-community')" @click="pollOn ? (error = noPhotos()) : (showGifs = true)">
                   <span class="gif-badge" aria-hidden="true"><b>GIF</b></span>
                 </button>
-                <button class="add-icon" :class="{ on: feeling }" :aria-label="t.__('Feeling or activity', 'membuild-community')" :title="t.__('Feeling/activity', 'membuild-community')" @click="view = 'feeling'">
+                <button ref="feelingBtn" class="add-icon" :class="{ on: feeling }" :aria-label="t.__('Feeling or activity', 'membuild-community')" :title="t.__('Feeling/activity', 'membuild-community')" @click="openFeeling()">
                   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="#f7932f" stroke-width="2" /><path d="M8 14c1 1.6 2.4 2.4 4 2.4s3-.8 4-2.4" stroke="#f7932f" stroke-width="2" stroke-linecap="round" /><circle cx="9" cy="9.6" r="1.3" fill="#f7932f" /><circle cx="15" cy="9.6" r="1.3" fill="#f7932f" /></svg>
                 </button>
                 <button v-if="pollsHere" class="add-icon poll-icon" :class="{ on: pollOn }" :aria-label="t.__('Poll', 'membuild-community')" :title="t.__('Poll', 'membuild-community')" :aria-pressed="pollOn" @click="addPoll"><Icon name="poll" :size="26" /></button>
@@ -563,13 +583,13 @@ const keptLabel = (n) => t.sprintf(/* translators: %d: number of photos already 
         <!-- Feeling view -->
         <template v-else>
           <header class="top" role="none">
-            <button class="round round-btn back" :aria-label="t.__('Back', 'membuild-community')" @click="view = 'main'"><Icon name="chevronLeft" :size="22" /></button>
-            <h2>{{ t.__('How are you feeling?', 'membuild-community') }}</h2>
+            <button class="round round-btn back" :aria-label="t.__('Back', 'membuild-community')" @click="leaveFeeling"><Icon name="chevronLeft" :size="22" /></button>
+            <h2 ref="feelingHead" tabindex="-1">{{ t.__('How are you feeling?', 'membuild-community') }}</h2>
           </header>
           <div class="body">
             <label class="section-search search"><Icon name="search" :size="18" /><input v-model="feelingQuery" type="search" :placeholder="t.__('Search', 'membuild-community')" :aria-label="t.__('Search feelings', 'membuild-community')" /></label>
             <div class="feelings">
-              <button v-for="[key, f] in feelingList" :key="key" class="feeling" :class="{ on: feeling === key }" @click="chooseFeeling(key)">
+              <button v-for="[key, f] in feelingList" :key="key" class="feeling" :class="{ on: feeling === key }" :aria-pressed="feeling === key" @click="chooseFeeling(key)">
                 <span class="f-emoji">{{ f.emoji }}</span> {{ f.label }}
               </button>
             </div>
@@ -660,6 +680,10 @@ const keptLabel = (n) => t.sprintf(/* translators: %d: number of photos already 
   margin: 0;
   font-size: var(--fs-3xl);
   font-weight: 700;
+}
+
+.top h2:focus {
+  outline: none; /* "How are you feeling?" is focused so the keyboard starts there, not something to press */
 }
 
 .round {

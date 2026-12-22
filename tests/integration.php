@@ -1393,9 +1393,59 @@ $mbcom_mails = array();
 $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}mbcom_notifications SET updated_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE) WHERE user_id = %d", $guest ) );
 delete_user_meta( $guest, 'mbcom_email_last' );
 delete_user_meta( $guest, 'mbcom_last_active' );
+delete_user_meta( $guest, 'mbcom_zone' ); // as before this change (an earlier run of these tests saved one)
 \MemBuild\Community\Email::run();
 $to_guest = array_values( array_filter( $mbcom_mails, fn( $m ) => 'mbct_eventguest@example.test' === $m['to'] ) );
 mbcom_check( '…and the reminder arrives by email, through the regular email job', 1 === count( $to_guest ) && str_contains( $to_guest[0]['message'], 'Thursday Q&amp;A' ) && str_contains( $to_guest[0]['message'], "/events/{$eid}" ), count( $to_guest ) . ' emails ' . ( $to_guest[0]['subject'] ?? '' ) );
+mbcom_check( '…with no saved time zone, no "Your time" line (as before)', 1 === count( $to_guest ) && ! str_contains( $to_guest[0]['message'], 'Your time' ) );
+
+// The member's own time zone: the app sends the device's, event emails show "Your time".
+list( $s, $z ) = mbcom_call( $guest, 'PUT', '/me/zone', array( 'zone' => 'Asia/Tokyo' ) );
+mbcom_check( 'a member’s app saves their device’s time zone', 200 === $s && 'Asia/Tokyo' === ( $z['zone'] ?? '' ) && 'Asia/Tokyo' === \MemBuild\Community\Email::zone( $guest ), (string) $s );
+foreach ( array( 'Mars/Olympus', '', '../../etc', array( 'Europe/London' ), 'Europe/London<script>' ) as $bad ) {
+	update_user_meta( $guest, 'mbcom_zone', 'Asia/Tokyo' );
+	list( $s ) = mbcom_call( $guest, 'PUT', '/me/zone', array( 'zone' => $bad ) );
+	mbcom_check( '…anything that isn’t a time zone name is refused, and the old zone is forgotten: ' . wp_json_encode( $bad ), 400 === $s && '' === get_user_meta( $guest, 'mbcom_zone', true ), (string) $s );
+}
+mbcom_call( $guest, 'PUT', '/me/zone', array( 'zone' => 'Asia/Tokyo' ) );
+list( $s ) = mbcom_call( 0, 'PUT', '/me/zone', array( 'zone' => 'Europe/London' ) );
+mbcom_check( '…and only for someone logged in', in_array( $s, array( 401, 403 ), true ), (string) $s );
+list( , $seen ) = mbcom_call( $mod, 'GET', "/members/{$guest}" );
+list( , $going ) = mbcom_call( $mod, 'GET', "/events/{$eid}/going" );
+list( , $feed_z ) = mbcom_call( $mod, 'GET', '/feed' );
+mbcom_check( '…and other members never see it', ! str_contains( wp_json_encode( array( $seen, $going, $feed_z ) ), 'Asia\/Tokyo' ) && ! str_contains( wp_json_encode( array( $seen, $going, $feed_z ) ), 'Asia/Tokyo' ) );
+update_user_meta( $guest, 'mbcom_zone', 'Not/AZone' );
+mbcom_check( '…a broken saved value counts as none', '' === \MemBuild\Community\Email::zone( $guest ) );
+update_user_meta( $guest, 'mbcom_zone', 'Asia/Tokyo' );
+$mbcom_mails = array();
+delete_user_meta( $guest, 'mbcom_email_last' );
+delete_user_meta( $guest, 'mbcom_last_active' );
+\MemBuild\Community\Email::send_summary( $guest );
+$to_guest = array_values( array_filter( $mbcom_mails, fn( $m ) => 'mbct_eventguest@example.test' === $m['to'] ) );
+$ev_at    = strtotime( $wpdb->get_var( $wpdb->prepare( 'SELECT event_at FROM %i WHERE id = %d', "{$wpdb->prefix}mbcom_posts", $eid ) ) . ' UTC' );
+$tokyo    = new DateTimeZone( 'Asia/Tokyo' );
+mbcom_check( '…the reminder adds their own time, and the date box shows their date', 1 === count( $to_guest ) && str_contains( $to_guest[0]['message'], 'Your time: ' . wp_date( get_option( 'time_format' ), $ev_at, $tokyo ) ) && str_contains( $to_guest[0]['message'], '>' . wp_date( 'j', $ev_at, $tokyo ) . '</td>' ), wp_strip_all_tags( $to_guest[0]['message'] ?? '' ) );
+
+$tf = get_option( 'time_format' );
+update_option( 'time_format', 'g:i A' );
+$ny     = new DateTimeZone( 'America/New_York' );
+$london = new DateTimeZone( 'Europe/London' );
+$thu7pm = strtotime( '2026-12-11 00:00:00 UTC' ); // Thu 10 Dec, 7 PM in New York; just after midnight Friday in London
+$t      = \MemBuild\Community\Email::event_times( $thu7pm, $thu7pm + HOUR_IN_SECONDS, $ny, $london );
+mbcom_check( 'event times: on different days, the event’s own line names its day', 'Thu 7:00 PM to 8:00 PM EST' === $t['when'], $t['when'] );
+mbcom_check( '…when the date changes, "Your time" names the day', 'Your time: 12:00 AM to 1:00 AM GMT, Fri' === $t['yours'] && '11' === wp_date( 'j', $thu7pm, $t['box'] ), $t['yours'] );
+$thu10am = strtotime( '2026-12-10 15:00:00 UTC' );
+$t       = \MemBuild\Community\Email::event_times( $thu10am, $thu10am + HOUR_IN_SECONDS, $ny, $london );
+mbcom_check( '…on the same day, just the times on both lines', 'Your time: 3:00 PM to 4:00 PM GMT' === $t['yours'] && '10:00 AM to 11:00 AM EST' === $t['when'], $t['when'] . ' | ' . $t['yours'] );
+$t = \MemBuild\Community\Email::event_times( $thu7pm, $thu7pm + HOUR_IN_SECONDS, $ny, null );
+mbcom_check( '…no zone known: no extra line, the event’s own date', '' === $t['yours'] && '7:00 PM to 8:00 PM EST' === $t['when'] && '10' === wp_date( 'j', $thu7pm, $t['box'] ) );
+$t = \MemBuild\Community\Email::event_times( $thu7pm, $thu7pm + HOUR_IN_SECONDS, $ny, new DateTimeZone( 'America/Toronto' ) );
+mbcom_check( '…another zone with the same clock: no extra line', '' === $t['yours'] );
+$t = \MemBuild\Community\Email::event_times( strtotime( '2026-12-10 20:00:00 UTC' ), strtotime( '2026-12-10 21:00:00 UTC' ), new DateTimeZone( 'Pacific/Honolulu' ), new DateTimeZone( 'Pacific/Kiritimati' ) );
+mbcom_check( '…the same clock on another day still gets the line, and both name their day', 'Your time: 10:00 AM to 11:00 AM GMT+14, Fri' === $t['yours'] && str_starts_with( $t['when'], 'Thu 10:00 AM' ), $t['when'] . ' | ' . $t['yours'] );
+$t = \MemBuild\Community\Email::event_times( strtotime( '2027-03-28 00:30:00 UTC' ), strtotime( '2027-03-28 02:30:00 UTC' ), $london, new DateTimeZone( 'Africa/Abidjan' ) );
+mbcom_check( '…the clocks change during the event in one zone only: the line shows the real end', 'Your time: 12:30 AM to 2:30 AM GMT' === $t['yours'] && '12:30 AM to 3:30 AM GMT+1' === $t['when'], $t['when'] . ' | ' . $t['yours'] );
+update_option( 'time_format', $tf );
 
 list( $s, $moved ) = mbcom_call( $mod, 'PUT', "/events/{$eid}", array( 'at' => gmdate( 'c', time() + 3 * DAY_IN_SECONDS ) ) );
 mbcom_check( 'a new time resets the reminders and tells everyone going', 200 === $s && 0 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT event_reminded FROM %i WHERE id = %d', "{$wpdb->prefix}mbcom_posts", $eid ) ) && 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE type = %s AND post_id = %d AND user_id = %d', $notes, 'event_changed', $eid, $guest ) ), (string) $s );

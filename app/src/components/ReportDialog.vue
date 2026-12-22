@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { nextTick, ref, useId } from 'vue'
 import { api } from '../api.js'
 import { cfg } from '../config.js'
 import BaseDialog from './BaseDialog.vue'
@@ -37,6 +37,9 @@ const note = ref('')
 const sending = ref(false)
 const done = ref(null) // { hidden }
 const error = ref('')
+const thanks = ref(null)
+const thanksNote = useId()
+const sendBtn = ref(null)
 
 async function send() {
   if (!reason.value || sending.value) return
@@ -45,8 +48,16 @@ async function send() {
   try {
     done.value = await api.report({ object_type: props.type, object_id: props.id, reason: reason.value, note: note.value.trim() || undefined })
     emit('reported', done.value)
+    // The form and its Report button are gone: the keyboard carries on from the thanks, which reads it out (like a quiz's result, #172).
+    nextTick(() => thanks.value?.focus({ preventScroll: true }))
   } catch (err) {
     error.value = err.message
+    // Report was switched off while sending, which drops the keyboard: give it its place back (as a quiz's Check answer does).
+    // Only when it was dropped: sent with Enter from a reason, the keyboard is still there.
+    nextTick(() => {
+      const on = document.activeElement
+      if (!on || on === document.body || on === sendBtn.value) sendBtn.value?.focus({ preventScroll: true })
+    })
   } finally {
     sending.value = false
   }
@@ -57,9 +68,9 @@ async function send() {
 <template>
   <BaseDialog :title="title()" :width="480" @close="emit('close')">
     <div v-if="done" class="body thanks">
-      <span class="ok">✓</span>
-      <h3>{{ t.__('Thanks for letting us know', 'membuild-community') }}</h3>
-      <p>{{ t.__('An admin or moderator will take a look.', 'membuild-community') }} {{ done.hidden ? (reel ? t.__('This reel is hidden until they do.', 'membuild-community') : t.__('This post is hidden until they do.', 'membuild-community')) : '' }}</p>
+      <span class="ok" aria-hidden="true">✓</span>
+      <h3 ref="thanks" tabindex="-1" :aria-describedby="thanksNote">{{ t.__('Thanks for letting us know', 'membuild-community') }}</h3>
+      <p :id="thanksNote">{{ t.__('An admin or moderator will take a look.', 'membuild-community') }} {{ done.hidden ? (reel ? t.__('This reel is hidden until they do.', 'membuild-community') : t.__('This post is hidden until they do.', 'membuild-community')) : '' }}</p>
       <button class="btn btn-lg btn-primary" @click="emit('close')">{{ t.__('Done', 'membuild-community') }}</button>
     </div>
 
@@ -72,10 +83,10 @@ async function send() {
         </label>
       </div>
       <textarea v-if="reason" v-model="note" rows="2" maxlength="500" :placeholder="t.__('Anything else they should know? (optional)', 'membuild-community')" :aria-label="t.__('Note', 'membuild-community')" />
-      <p v-if="error" class="error-text">{{ error }}</p>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
       <footer class="foot">
         <button type="button" class="btn btn-lg" @click="emit('close')">{{ t.__('Cancel', 'membuild-community') }}</button>
-        <button type="submit" class="btn btn-lg btn-primary" :disabled="!reason || sending">{{ sending ? t.__('Sending…', 'membuild-community') : t.__('Report', 'membuild-community') }}</button>
+        <button ref="sendBtn" type="submit" class="btn btn-lg btn-primary" :disabled="!reason || sending">{{ sending ? t.__('Sending…', 'membuild-community') : t.__('Report', 'membuild-community') }}</button>
       </footer>
     </form>
   </BaseDialog>
@@ -142,6 +153,10 @@ textarea {
 
 .thanks h3 {
   margin: 4px 0 0;
+}
+
+.thanks h3:focus {
+  outline: none; /* focused after Report so the keyboard starts here, not something to press */
 }
 
 .thanks p {

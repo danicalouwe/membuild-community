@@ -46,6 +46,7 @@ const meta = computed(() => [shortDay(props.cert.finished_on), props.cert.lesson
   border-radius: var(--radius-lg);
   background: var(--surface);
   text-align: center;
+  overflow-wrap: anywhere; /* the title, the signer and their role can each be one long word */
 }
 .cert p {
   margin: 0;
@@ -105,6 +106,7 @@ const meta = computed(() => [shortDay(props.cert.finished_on), props.cert.lesson
   flex-direction: column;
   align-items: center;
   min-width: 160px;
+  max-width: 100%;
   margin-top: 18px;
   padding-top: 10px;
   border-top: 1px solid var(--text);

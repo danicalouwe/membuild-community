@@ -22,6 +22,8 @@ const emit = defineEmits(['close', 'posted'])
 
 const panel = ref(null)
 const fileInput = ref(null)
+const linkBtn = ref(null)
+const linkInput = ref(null)
 const mode = ref('choose') // choose | upload | link
 const item = ref(null) // the upload (startAttachment)
 const caption = ref('')
@@ -101,12 +103,16 @@ function dropped(e) {
 function useLink() {
   mode.value = 'link'
   error.value = ''
+  // The box's autofocus only works the first time a page shows it; this also covers coming back to it.
+  nextTick(() => linkInput.value?.focus())
 }
 function useUpload() {
   link.value = ''
   found.value = null
   linkError.value = ''
   mode.value = 'choose'
+  // "Upload your own video instead" is gone with the link view: back to the button that opened it.
+  nextTick(() => linkBtn.value?.focus())
 }
 
 // Look the link up a moment after it's pasted or typed.
@@ -198,7 +204,7 @@ onMounted(() => props.file && pick(props.file))
               <button type="button" class="btn-share" @click="fileInput.click()">{{ t.__('Choose a video', 'membuild-community') }}</button>
               <button v-if="recordable" type="button" class="btn-record" @click="camera = true"><Icon name="video" :size="18" /> {{ t.__('Record a video', 'membuild-community') }}</button>
             </div>
-            <button type="button" class="text-link" @click="useLink"><Icon name="link" :size="18" /> {{ t.__('Or share a YouTube Short', 'membuild-community') }}</button>
+            <button ref="linkBtn" type="button" class="text-link" @click="useLink"><Icon name="link" :size="18" /> {{ t.__('Or share a YouTube Short', 'membuild-community') }}</button>
             <p class="stays"><Icon name="film" :size="18" /> {{ t.__('A short video for the community, up to 60 seconds. Tall videos look best.', 'membuild-community') }}</p>
           </template>
 
@@ -218,7 +224,7 @@ onMounted(() => props.file && pick(props.file))
 
           <template v-else>
             <label class="label" for="reel-link">{{ t.__('YouTube Short link', 'membuild-community') }}</label>
-            <input id="reel-link" v-model="link" type="url" inputmode="url" autofocus :placeholder="t.__('Paste the link here', 'membuild-community')" />
+            <input id="reel-link" ref="linkInput" v-model="link" type="url" inputmode="url" autofocus :placeholder="t.__('Paste the link here', 'membuild-community')" />
             <p v-if="looking" class="note">{{ t.__('Looking it up…', 'membuild-community') }}</p>
             <p v-else-if="found" class="found"><Icon name="check" :size="18" /> <span><strong>{{ t.__('Found it:', 'membuild-community') }}</strong> {{ foundLine }}</span></p>
             <p v-else-if="linkError" class="error">{{ linkError }}</p>

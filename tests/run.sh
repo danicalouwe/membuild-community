@@ -17,6 +17,8 @@ node tests/quiz/certificate-pdf-check.mjs || exit 1
 node tests/filename-check.mjs || exit 1
 # The add-on price says "a year" once, whatever tools.membuild.com sends.
 node tests/price-check.mjs || exit 1
+# Event emails' "Your time": the app sends the device's time zone once, and again only when it changes.
+node tests/zone-check.mjs || exit 1
 # The file is copied into the container (it's too long to pass on the command line).
 # This folder's own tests container: wp-env names its containers after this folder's install path,
 # so a site started from another checkout or project is never picked.

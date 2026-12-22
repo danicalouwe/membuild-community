@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { cfg } from '../config.js'
 import { messages } from '../stores/messages.js'
 import { timeAgo } from '../lib/time.js'
+import { showToast } from '../lib/toast.js'
 import { canDock, dock, openChat } from '../stores/chatDock.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
@@ -41,22 +42,50 @@ const filtered = computed(() => {
 
 // The tab and the search are answered by the server, so they reach every chat, not only the newest 30.
 let asked = 0
-async function load() {
+const error = ref('') // why the chats couldn't load
+let asking = false // you are waiting for this list (the first one, a tab or a search), not a quiet refresh
+let listedFor = 'all' // the tab the list on screen belongs to
+async function load({ quiet = false } = {}) {
   const mine = ++asked
-  const res = await api.inbox({ filter: filter.value === 'all' ? undefined : filter.value, search: query.value.trim() || undefined }).catch(() => null)
-  if (!res || mine !== asked) return
+  if (!quiet) {
+    asking = true
+    error.value = ''
+  }
+  let res
+  try {
+    res = answered(await api.inbox({ filter: filter.value === 'all' ? undefined : filter.value, search: query.value.trim() || undefined }))
+  } catch (err) {
+    if (mine !== asked || !asking) return
+    asking = false
+    error.value = err.message
+    filter.value = listedFor // the old list is still there, so its own tab is lit again
+    if (filtered.value.length) showToast(err.message) // else the list's place says it
+    return
+  }
+  if (mine !== asked) return
+  error.value = ''
+  listedFor = filter.value
+  asking = false
   threads.value = res.items
   messages.unread = res.unread
   loaded.value = true
 }
-onMounted(load)
+onMounted(() => load())
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  asked++ // an answer that comes after closing says nothing
+})
 let searchTimer = 0
-watch(filter, () => load())
+function pick(key) {
+  if (filter.value === key && !error.value) return // the lit tab asks again when it couldn't load
+  filter.value = key
+  load()
+}
 watch(query, () => {
   clearTimeout(searchTimer)
-  searchTimer = setTimeout(load, 300)
+  searchTimer = setTimeout(() => load(), 300)
 })
-watch(() => messages.inboxVersion, (v, old) => old !== undefined && v !== old && load())
+watch(() => messages.inboxVersion, (v, old) => old !== undefined && v !== old && load({ quiet: true }))
 
 function preview(th) {
   const lm = th.last_message
@@ -97,7 +126,7 @@ function compose() {
     </header>
     <label class="section-search search"><Icon name="search" :size="18" /><input v-model="query" type="search" :placeholder="t.__('Search chats', 'membuild-community')" :aria-label="t.__('Search chats', 'membuild-community')" /></label>
     <div class="filters" role="tablist">
-      <button class="filter-pill" v-for="f in FILTERS" :key="f.key" role="tab" :aria-selected="filter === f.key" :class="{ on: filter === f.key }" @click="filter = f.key">{{ f.label }}</button>
+      <button class="filter-pill" v-for="f in FILTERS" :key="f.key" role="tab" :aria-selected="filter === f.key" :class="{ on: filter === f.key }" @click="pick(f.key)">{{ f.label }}</button>
     </div>
 
     <ul class="list">
@@ -118,7 +147,8 @@ function compose() {
           <span v-if="th.unread" class="dot" :class="{ quiet: th.muted }" :aria-label="t.__('Unread', 'membuild-community')" />
         </button>
       </li>
-      <li v-if="!loaded" class="state">{{ t.__('Loading…', 'membuild-community') }}</li>
+      <li v-if="error && !filtered.length" class="state">{{ error }}</li>
+      <li v-else-if="!loaded" class="state">{{ t.__('Loading…', 'membuild-community') }}</li>
       <ThemeSlot v-else-if="!threads.length && !query && filter === 'all'" name="app.empty-state" :data="{ page: 'chats', icon: 'comment', title: t.__('No messages yet', 'membuild-community'), text: t.__('Say hello to someone you met here. Messages are private between you.', 'membuild-community') }">
       <li class="empty-state small">
           <span class="empty-state-icon" aria-hidden="true"><Icon name="comment" :size="22" /></span>

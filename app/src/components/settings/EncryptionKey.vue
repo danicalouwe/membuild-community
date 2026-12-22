@@ -2,7 +2,7 @@
 import Icon from '../Icon.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api } from '../../api.js'
+import { api, noAnswerError } from '../../api.js'
 import { cfg } from '../../config.js'
 import { t } from '../../lib/i18n.js'
 
@@ -32,8 +32,15 @@ const savedOn = computed(() =>
 const route = useRoute()
 const box = ref(null)
 const spot = ref(false)
+const loadError = ref('') // the key's state couldn't load: say why, not a missing box
 onMounted(async () => {
-  status.value = await api.encryption().catch(() => null)
+  try {
+    const res = await api.encryption()
+    if (!res) throw noAnswerError() // an answer that isn't data
+    status.value = res
+  } catch (e) {
+    loadError.value = e.message
+  }
   spotlight()
 })
 // Also when the link is followed while this page is already open.
@@ -167,6 +174,10 @@ const startOver = () =>
     </template>
 
     <small v-if="result && (!working || status.source === 'constant')" :class="result.ok ? 'ok' : 'err'" role="status">{{ result.message }}</small>
+  </div>
+  <div v-else-if="loadError" id="s-key" ref="box" class="field key">
+    <span class="label">{{ t.__('Safety key', 'membuild-community') }}</span>
+    <p class="error-text" role="alert">{{ loadError }}</p>
   </div>
 </template>
 

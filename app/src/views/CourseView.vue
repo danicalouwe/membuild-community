@@ -80,6 +80,7 @@ function setTab(name) {
     if (resume) open(resume.id)
     return
   }
+  if (name === 'lesson') retryLesson(props.lessonId)
   router.replace({ query: { ...route.query, tab: name === 'lesson' || (name === 'overview' && !props.lessonId) ? undefined : name } })
 }
 const moduleDone = (m) => m.lessons.filter((l) => l.completed).length
@@ -302,9 +303,9 @@ const lockedMessage = () => {
 }
 
 const latestLesson = useLatest()
-async function loadLesson(id) {
+async function loadLesson(id, how) {
   const current = latestLesson() // clicking through lessons quickly: only the last one opens
-  lessonError.value = null
+  if (how !== 'again') lessonError.value = null // asked again after a failed load: its message stays until the answer comes
   if (!id) {
     lesson.value = null
     return
@@ -325,16 +326,25 @@ async function loadLesson(id) {
     const loaded = await api.lesson(id)
     if (!current()) return
     lesson.value = loaded
+    lessonError.value = null
   } catch (err) {
     if (!current()) return
     lesson.value = null
     // A lesson that was deleted (or never was) is not locked: say so plainly, no lock (#122).
+    // Only a refusal (403) is a lock. No answer or a server error is not: no lock, and the lesson can be asked for again.
     lessonError.value = err.status === 404
       ? { gone: true, message: '', title: t.__('This lesson isn’t available.', 'membuild-community') }
-      : { message: err.message, title: outlineLesson?.title }
+      : err.status === 403
+        ? { message: err.message, title: outlineLesson?.title }
+        : { failed: true, message: err.message, title: outlineLesson?.title || t.__('This lesson isn’t available.', 'membuild-community') }
   }
   outlineOpen.value = false
   window.scrollTo({ top: 0 })
+}
+// The same lesson again after it failed to load (Continue, the Lesson tab, its row in the outline):
+// the address doesn't change, so nothing else would ask for it again.
+function retryLesson(id) {
+  if (id && Number(id) === props.lessonId && lessonError.value?.failed) loadLesson(props.lessonId, 'again')
 }
 
 // Set before the lesson watcher runs, so a lesson opened by link waits for its outline.
@@ -374,7 +384,9 @@ watch(
 
 // A post picked on the Overview opens its lesson and scrolls to it (?at=; ?post= would open it in a box).
 function open(id, postId = 0) {
-  router.push({ name: 'course', params: { courseId: props.courseId, lessonId: id }, query: { ...route.query, tab: undefined, at: postId || undefined } })
+  retryLesson(id)
+  // quiz: Next lesson on a quiz's result opens the next lesson itself, not that lesson's quiz (#217).
+  router.push({ name: 'course', params: { courseId: props.courseId, lessonId: id }, query: { ...route.query, tab: undefined, at: postId || undefined, quiz: undefined } })
 }
 const focusPost = computed(() => Number(route.query.at) || 0)
 
@@ -661,7 +673,7 @@ const contentsCount = (done, total) => t.sprintf(/* translators: 1: lessons comp
         </div>
 
         <div v-else-if="lessonError" class="card locked">
-          <span v-if="!lessonError.gone" class="lock-badge"><Icon name="lock" :size="28" /></span>
+          <span v-if="!lessonError.gone && !lessonError.failed" class="lock-badge"><Icon name="lock" :size="28" /></span>
           <h2>{{ course.lock ? lockLabel(course.lock) : lessonError.title || t.__('Locked lesson', 'membuild-community') }}</h2>
           <p v-if="lessonError.message">{{ lessonError.message }}</p>
           <p v-if="course.lock && lockHint(course.lock)" class="how">

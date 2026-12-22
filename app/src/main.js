@@ -26,6 +26,8 @@ import HeaderActions from './components/HeaderActions.vue'
 import SearchBox from './components/SearchBox.vue'
 import BaseDialog from './components/BaseDialog.vue'
 import { askConfirm } from './lib/confirm.js'
+import { api } from './api.js'
+import { rememberMyZone } from './lib/myZone.js'
 
 applyAccent(cfg.community.accent)
 
@@ -84,3 +86,9 @@ const queued = window.MBCommunity?.queue || []
 window.MBCommunity = mb
 queued.forEach(run)
 app.mount('#mbcom-app')
+
+// Event emails show the member's own time: the device's time zone is saved quietly, once, and
+// again only when it changes (a trip, a new laptop), checked when the page comes back to view.
+const sendMyZone = () => rememberMyZone(cfg, api.saveZone)
+setTimeout(sendMyZone, 3000) // after the first screen has loaded what it needs
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sendMyZone())

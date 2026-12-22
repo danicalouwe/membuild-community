@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { messages } from '../stores/messages.js'
 import { timeAgo } from '../lib/time.js'
 import Avatar from './Avatar.vue'
@@ -9,6 +9,7 @@ import Icon from './Icon.vue'
 import ReactionBadge from './ReactionBadge.vue'
 import { around, listNames, t } from '../lib/i18n.js'
 import { showToast } from '../lib/toast.js'
+import { useLatest } from '../lib/useLatest.js'
 
 // The notification list, used by the bell dropdown and the phone page.
 defineProps({ page: { type: Boolean, default: false } })
@@ -20,28 +21,50 @@ const items = ref([])
 const nextPage = ref(null)
 const loading = ref(true)
 const unread = ref(0)
+const error = ref('') // why there is no list to show
+let listedFor = 'all' // the tab the list on screen belongs to
 
+const latest = useLatest()
 async function load(reset = true) {
+  const current = latest() // switching tabs quickly: only the answer for the tab picked last is shown
   loading.value = true
   try {
-    const res = await api.notifications(filter.value, reset ? 1 : nextPage.value)
+    const res = answered(await api.notifications(filter.value, reset ? 1 : nextPage.value))
+    clearBell()
+    if (!current()) return
     items.value = reset ? res.items : [...items.value, ...res.items]
     nextPage.value = res.next_page
     unread.value = res.unread ?? items.value.filter((n) => !n.read).length
+    listedFor = filter.value
+    error.value = ''
+  } catch (err) {
+    if (!current()) return
+    if (!items.value.length) error.value = err.message
+    else {
+      // The alerts already here stay: say why at the bottom, and light their own tab again.
+      showToast(err.message)
+      filter.value = listedFor
+    }
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
-onMounted(async () => {
-  await load()
-  // Opening the list clears the bell count; items stay highlighted until clicked.
-  if (messages.notifications) {
-    messages.notifications = 0
-    api.notificationsSeen().catch(() => {})
-  }
-})
-watch(filter, () => load())
+// Opening the list clears the bell count, once alerts have come; items stay highlighted until clicked.
+let cleared = false
+function clearBell() {
+  if (cleared) return
+  cleared = true
+  if (!messages.notifications) return
+  messages.notifications = 0
+  api.notificationsSeen().catch(() => {})
+}
+onMounted(() => load())
+function pick(key) {
+  if (filter.value === key && !error.value) return // the lit tab asks again when it couldn't load
+  filter.value = key
+  load()
+}
 
 /* Facebook-style sentences: "Maya, Leo and 3 others reacted to your post". */
 function who(n) {
@@ -164,8 +187,8 @@ const unlockedCourses = (courses) => t.sprintf(/* translators: %s: course titles
       <button v-if="unread || items.some((n) => !n.read)" class="link tap-44" @click="readAll">{{ t.__('Mark all as read', 'membuild-community') }}</button>
     </header>
     <div class="filters" role="tablist">
-      <button class="filter-pill" role="tab" :aria-selected="filter === 'all'" :class="{ on: filter === 'all' }" @click="filter = 'all'">{{ t.__('All', 'membuild-community') }}</button>
-      <button class="filter-pill" role="tab" :aria-selected="filter === 'unread'" :class="{ on: filter === 'unread' }" @click="filter = 'unread'">{{ unread ? t.sprintf(/* translators: %d: how many unread alerts */ t.__('Unread · %d', 'membuild-community'), unread) : t.__('Unread', 'membuild-community') }}</button>
+      <button class="filter-pill" role="tab" :aria-selected="filter === 'all'" :class="{ on: filter === 'all' }" @click="pick('all')">{{ t.__('All', 'membuild-community') }}</button>
+      <button class="filter-pill" role="tab" :aria-selected="filter === 'unread'" :class="{ on: filter === 'unread' }" @click="pick('unread')">{{ unread ? t.sprintf(/* translators: %d: how many unread alerts */ t.__('Unread · %d', 'membuild-community'), unread) : t.__('Unread', 'membuild-community') }}</button>
     </div>
 
     <ul class="list">
@@ -218,6 +241,7 @@ const unlockedCourses = (courses) => t.sprintf(/* translators: %s: course titles
       </li>
       </template>
       <li v-if="loading && !items.length" class="state">{{ t.__('Loading…', 'membuild-community') }}</li>
+      <li v-else-if="error && !items.length" class="state"><p>{{ error }}</p></li>
       <li v-else-if="!items.length" class="state">
         <Icon name="bell" :size="34" />
         <p>{{ filter === 'unread' ? t.__('You’re all caught up.', 'membuild-community') : t.__('No alerts yet.', 'membuild-community') }}</p>

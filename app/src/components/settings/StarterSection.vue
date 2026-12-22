@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { api } from '../../api.js'
+import { api, noAnswerError } from '../../api.js'
 import { askConfirm } from '../../lib/confirm.js'
 import Icon from '../Icon.vue'
 import ColorPick from '../ColorPick.vue'
@@ -36,8 +36,15 @@ const logoName = ref('auto')
 const logoShowsName = computed(() => (logoName.value === 'auto' ? !!state.value?.logoWide : logoName.value === 'yes'))
 const refundDays = ref(14)
 
+const loadError = ref('') // the page couldn't load: say why, not "Loading…" for good
 onMounted(async () => {
-  state.value = await api.starterPages().catch(() => null)
+  try {
+    const res = await api.starterPages()
+    if (!res) throw noAnswerError() // an answer that isn't data
+    state.value = res
+  } catch (e) {
+    loadError.value = e.message
+  }
   // All ticked, except a page the site already has.
   picked.value = (state.value?.pages || []).filter((p) => !p.have).map((p) => p.slug)
   takeLook()
@@ -114,8 +121,17 @@ async function putPartsBack() {
 
 /* ---------- Coming soon: a waiting list before the doors open ---------- */
 const soon = ref(null)
+const soonError = ref('')
 async function loadSoon() {
-  soon.value = await api.comingSoon().catch(() => null)
+  soonError.value = ''
+  try {
+    const res = await api.comingSoon()
+    if (!res) throw noAnswerError()
+    soon.value = res
+  } catch (e) {
+    soon.value = null
+    soonError.value = e.message
+  }
 }
 async function saveSoon(body) {
   error.value = ''
@@ -182,7 +198,8 @@ async function remove() {
     <h2>{{ t.__('Main website', 'membuild-community') }}</h2>
 
     <template v-if="!state">
-      <p class="intro">{{ t.__('Loading…', 'membuild-community') }}</p>
+      <p v-if="loadError" class="error-text" role="alert">{{ loadError }}</p>
+      <p v-else class="intro">{{ t.__('Loading…', 'membuild-community') }}</p>
     </template>
 
     <!-- After: the pages, each with Edit and View, and the undo. -->
@@ -248,7 +265,8 @@ async function remove() {
 
       <!-- Coming soon: visitors see one page with an email box until the doors open. -->
       <h3 class="sp-sub">{{ t.__('Coming soon', 'membuild-community') }}</h3>
-      <p v-if="!soon" class="sp-note">{{ t.__('Loading…', 'membuild-community') }}</p>
+      <p v-if="!soon && soonError" class="error-text" role="alert">{{ soonError }}</p>
+      <p v-else-if="!soon" class="sp-note">{{ t.__('Loading…', 'membuild-community') }}</p>
       <p v-else-if="!soon.page" class="sp-note">{{ t.__('Add the Coming soon page above to collect emails before you open.', 'membuild-community') }}</p>
       <template v-else>
         <label class="toggle-row">

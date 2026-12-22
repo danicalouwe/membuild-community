@@ -2,7 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { canDock, openChat } from '../stores/chatDock.js'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { cfg, levelLabel } from '../config.js'
 import Avatar from '../components/Avatar.vue'
 import Icon from '../components/Icon.vue'
@@ -26,21 +26,43 @@ const nextPage = ref(null)
 const loading = ref(true)
 const refreshing = ref(false) // a new filter: the old list dims until the new one comes
 const latest = useLatest()
+const error = ref('') // why there is no list to show
+let listedFor = '' // the filter the list on screen belongs to
+let goingBack = false
 
 async function load(reset = true) {
+  stopWaiting()
   const current = latest() // a slower, older load never overwrites a newer one
   loading.value = true
   refreshing.value = reset
   try {
     // "Online now" is a filter on the most active list.
     const onlineOnly = sort.value === 'online'
-    const res = await api.members({ sort: onlineOnly ? 'active' : sort.value, online: onlineOnly ? 1 : undefined, page: reset ? 1 : nextPage.value })
+    const res = answered(await api.members({ sort: onlineOnly ? 'active' : sort.value, online: onlineOnly ? 1 : undefined, page: reset ? 1 : nextPage.value }))
     if (!current()) return
     items.value = reset ? res.items : [...items.value, ...res.items]
     nextPage.value = res.next_page
     total.value = res.total
     online.value = res.online ?? null
+    error.value = ''
+    if (reset) {
+      loadedMore = false
+      listedFor = sort.value
+    }
     if (online.value === null && onlineOnly) sort.value = 'active'
+  } catch (err) {
+    if (!current()) return
+    if (!items.value.length) error.value = err.message
+    else {
+      // The members already here stay: say why at the bottom, and light their own filter again.
+      if (here) showToast(err.message) // not over another page
+      if (listedFor && listedFor !== sort.value) {
+        goingBack = true
+        sort.value = listedFor
+      }
+    }
+    waitForScroll()
+    return
   } finally {
     if (current()) loading.value = refreshing.value = false
   }
@@ -56,9 +78,25 @@ function watchEnd() {
   observer.unobserve(end.value)
   observer.observe(end.value)
 }
+// The next members couldn't load: the grey cards leave, which can bring the end of the list back into
+// sight, so it asks again only when the member scrolls (after that jump is over), not by itself.
+let waiting = null
+function waitForScroll() {
+  stopWaiting()
+  waiting = setTimeout(() => window.addEventListener('scroll', onScrollAgain, { passive: true, once: true }), 800)
+}
+function stopWaiting() {
+  clearTimeout(waiting)
+  waiting = null
+  window.removeEventListener('scroll', onScrollAgain)
+}
+function onScrollAgain() {
+  waiting = null
+  watchEnd()
+}
 let loadedMore = false // more pages came in: a quiet refresh would cut the list short
 function more() {
-  if (!loading.value && nextPage.value) {
+  if (!loading.value && !waiting && nextPage.value) {
     loadedMore = true
     load(false)
   }
@@ -68,11 +106,19 @@ onMounted(() => {
   observer = new IntersectionObserver(([e]) => e.isIntersecting && more(), { rootMargin: '800px' })
   load()
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  stopWaiting()
+})
 // Kept in memory (App.vue): coming back shows the members at once. The first page is checked
 // quietly (no dimming); after more pages have loaded, the list stays as it is.
-let away = false
-onDeactivated(() => (away = true))
+let away = false // has been away once
+let here = true // this page is the one on screen
+onDeactivated(() => {
+  away = true
+  here = false
+})
+onActivated(() => (here = true))
 onActivated(async () => {
   if (!away || loading.value || loadedMore) return
   const current = latest()
@@ -83,11 +129,15 @@ onActivated(async () => {
   nextPage.value = res.next_page
   total.value = res.total
   online.value = res.online ?? online.value
+  error.value = ''
+  listedFor = sort.value
 })
-watch(sort, () => {
-  loadedMore = false
-  load()
-})
+watch(sort, () => (goingBack ? (goingBack = false) : load()))
+// The lit filter asks again when it couldn't load.
+function pick(key) {
+  if (sort.value !== key) sort.value = key
+  else if (error.value) load()
+}
 const router = useRouter()
 // Settings › Features › Members directory (computed: the page is kept, and the switch can change meanwhile)
 const covers = computed(() => cfg.community.memberCovers !== false)
@@ -116,8 +166,8 @@ const roleLabel = (role) => (role === 'admin' ? t.__('Admin', 'membuild-communit
     <header class="head">
       <h1>{{ t.__('Members', 'membuild-community') }} <span v-if="total">{{ total.toLocaleString(locale) }}</span></h1>
       <div class="sorts pill-row" role="tablist">
-        <button class="filter-pill" v-for="s in SORTS" :key="s.key" role="tab" :aria-selected="sort === s.key" :class="{ on: sort === s.key }" @click="sort = s.key">{{ s.label }}</button>
-        <button v-if="online !== null" role="tab" class="online-tab filter-pill" :aria-selected="sort === 'online'" :class="{ on: sort === 'online' }" @click="sort = 'online'">
+        <button class="filter-pill" v-for="s in SORTS" :key="s.key" role="tab" :aria-selected="sort === s.key" :class="{ on: sort === s.key }" @click="pick(s.key)">{{ s.label }}</button>
+        <button v-if="online !== null" role="tab" class="online-tab filter-pill" :aria-selected="sort === 'online'" :class="{ on: sort === 'online' }" @click="pick('online')">
           <i class="green" aria-hidden="true" /> {{ t.__('Online now', 'membuild-community') }} <span class="count">{{ online }}</span>
         </button>
       </div>
@@ -170,7 +220,8 @@ const roleLabel = (role) => (role === 'admin' ? t.__('Admin', 'membuild-communit
         </li>
       </template>
     </ul>
-    <div v-if="!loading && !items.length && sort === 'online'" class="card nobody">
+    <p v-if="!loading && !items.length && error" class="card state">{{ error }}</p>
+    <div v-else-if="!loading && !items.length && sort === 'online'" class="card nobody">
       <span class="nobody-icon"><Icon name="users" :size="30" /></span>
       <strong>{{ t.__('Nobody’s online right now', 'membuild-community') }}</strong>
       <p>{{ t.__('Members show up here while they’re using the community. You can still send anyone a message; they’ll see it next time they visit.', 'membuild-community') }}</p>
@@ -380,6 +431,7 @@ const roleLabel = (role) => (role === 'admin' ? t.__('Admin', 'membuild-communit
   font-size: var(--fs-base);
   color: var(--accent-text);
   font-weight: 700;
+  overflow-wrap: anywhere; /* a level's name can be one long word */
 }
 
 .bio {

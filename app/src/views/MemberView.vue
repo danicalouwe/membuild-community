@@ -63,6 +63,14 @@ async function load() {
   if (current() && !list.value.loaded) loadMore(list.value)
 }
 
+const latestMore = useLatest()
+async function morePosts() {
+  const current = latestMore()
+  const l = list.value
+  await loadMore(l)
+  if (l.error && current() && l === list.value) showToast(l.error) // still on this profile
+}
+
 watch(() => props.id, load)
 onMounted(() => {
   load()
@@ -387,7 +395,11 @@ const dailyCap = (n) => t.sprintf(/* translators: %d: how many times a day this 
 
           <section class="card posts-head"><h2>{{ t.__('Posts', 'membuild-community') }}</h2></section>
           <PostCard v-for="p in list.items" :key="p.id" :post="p" />
-          <template v-if="!list.loaded"><PostSkeleton v-for="n in 2" :key="`sk${n}`" /></template>
+          <section v-if="!list.loaded && list.error" class="card none">
+            <p>{{ t.__("Couldn't load posts.", 'membuild-community') }}</p>
+            <button class="btn btn-lg btn-ghost" @click="loadMore(list)">{{ t.__('Try again', 'membuild-community') }}</button>
+          </section>
+          <template v-else-if="!list.loaded"><PostSkeleton v-for="n in 2" :key="`sk${n}`" /></template>
 
           <section v-if="list.loaded && !list.items.length" class="card none">
             <span class="none-icon"><Icon name="pencil" :size="26" /></span>
@@ -403,7 +415,7 @@ const dailyCap = (n) => t.sprintf(/* translators: %d: how many times a day this 
             </template>
           </section>
           <PostSkeleton v-if="list.loading && list.loaded" />
-          <button v-if="list.hasMore && list.loaded" class="btn btn-lg btn-ghost more" :disabled="list.loading" @click="loadMore(list)">
+          <button v-if="list.hasMore && list.loaded" class="btn btn-lg btn-ghost more" :disabled="list.loading" @click="morePosts">
             {{ t.__('See more posts', 'membuild-community') }}
           </button>
         </div>
@@ -516,6 +528,7 @@ h1 {
   color: var(--accent-text);
   font-size: var(--fs-xl);
   font-weight: 700;
+  overflow-wrap: anywhere; /* a level's name can be one long word */
 }
 
 .bio {
@@ -678,6 +691,12 @@ h1 {
 .posts-head h2 {
   margin: 0 0 14px;
   font-size: var(--fs-3xl);
+}
+
+/* The level card: its heading is the level's name, and the line under it names the next level. */
+.box h2,
+.box .small {
+  overflow-wrap: anywhere;
 }
 
 .posts-head {

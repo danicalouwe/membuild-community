@@ -289,6 +289,7 @@ const quote = computed(() => (['course', 'lesson'].includes(props.item.kind) ? p
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere; /* a level's name can be one long word */
 }
 
 .quote {

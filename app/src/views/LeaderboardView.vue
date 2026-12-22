@@ -33,6 +33,8 @@ const shown = ref(10)
 
 // Switching periods quickly: only the answer for the period picked last is shown.
 let asked = 0
+let shownFor = '' // the period the list on screen belongs to
+let goingBack = false
 async function load() {
   const mine = ++asked
   loading.value = true
@@ -40,14 +42,21 @@ async function load() {
     const res = await api.leaderboard(period.value)
     if (mine !== asked) return
     data.value = res
+    shownFor = period.value
     shown.value = 10
   } catch (e) {
-    if (mine === asked) showToast(e.message)
+    if (mine !== asked) return
+    showToast(e.message)
+    // The old list is still on screen, so its own tab is lit again: "This month" never sits over All time's points.
+    if (shownFor && shownFor !== period.value) {
+      goingBack = true
+      period.value = shownFor
+    }
   } finally {
     if (mine === asked) loading.value = false
   }
 }
-watch(period, load, { immediate: true })
+watch(period, () => (goingBack ? (goingBack = false) : load()), { immediate: true })
 
 const items = computed(() => data.value?.items || [])
 const me = computed(() => data.value?.me || {})
@@ -142,7 +151,10 @@ onActivated(async () => {
   if (!away) return
   const mine = ++asked
   const res = await api.leaderboard(period.value).catch(() => null)
-  if (res && mine === asked) data.value = res
+  if (res && mine === asked) {
+    data.value = res
+    shownFor = period.value
+  }
 })
 onDeactivated(() => {
   away = true

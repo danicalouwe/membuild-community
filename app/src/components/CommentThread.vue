@@ -1,7 +1,7 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { askConfirm } from '../lib/confirm.js'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import { cfg } from '../config.js'
 import { commentRemoved, updatePost } from '../stores/feed.js'
 import { pointsMayHaveChanged } from '../stores/me.js'
@@ -95,29 +95,38 @@ const withThread = (c) => reactive({ ...c, replies: c.replies || [], showReplies
 
 const latest = useLatest()
 const loadError = ref('')
+let listedBy = sort.value // the order of the comments on screen
 async function load(reset = true) {
   const current = latest() // switching sort mid-load: only the newest answer counts
   loading.value = true
   loadError.value = ''
   try {
-    const res = await api.comments(props.post.id, { sort: sort.value, page: reset ? 1 : page.value })
+    const res = answered(await api.comments(props.post.id, { sort: sort.value, page: reset ? 1 : page.value }))
     if (!current()) return
     const fresh = res.items.map(withThread)
     // A comment written here may come back on a later page: it's already in the list.
     items.value = reset ? fresh : [...items.value, ...fresh.filter((c) => !items.value.some((x) => x.id === c.id))]
     page.value = res.next_page || page.value
     hasMore.value = !!res.next_page
+    if (reset) listedBy = sort.value
   } catch (err) {
-    if (current()) loadError.value = err.message
+    if (!current()) return
+    loadError.value = err.message
+    if (!items.value.length) return
+    // The comments already here stay: say why at the bottom, and the sort button names their order again.
+    showToast(err.message)
+    sort.value = listedBy
   } finally {
     if (current()) loading.value = false
   }
 }
 
-watch(sort, () => {
+function setSort(key) {
   closeSort()
+  if (sort.value === key) return
+  sort.value = key
   load(true)
-})
+}
 
 onMounted(async () => {
   await load(true)
@@ -248,7 +257,8 @@ async function remove(c) {
   const isReply = !!(c.parent_id && top)
   // What it looked like before, to put back if the server refuses.
   const before = isReply ? { replies: top.replies, count: top.replies_count } : { at: items.value.indexOf(c) }
-  const removed = isReply ? 1 : 1 + c.replies_count
+  // A reply that was never sent isn't in the post's count, so it doesn't come off it either.
+  const removed = isReply ? 1 : 1 + (c.replies_count || 0) - (c.replies || []).filter((r) => r.failed).length
   if (isReply) {
     top.replies = top.replies.filter((r) => r !== c)
     top.replies_count = Math.max(0, top.replies_count - 1)
@@ -305,7 +315,7 @@ const viewReplies = (n) => t.sprintf(/* translators: %d: number of replies */ t.
         {{ SORTS[sort] }} <Icon name="chevronDown" :size="16" />
       </button>
       <div v-if="sortOpen" :ref="sortList" class="sort-menu" role="menu" @keydown="onSortKey">
-        <button v-for="(label, key) in SORTS" :key="key" role="menuitemradio" :aria-checked="sort === key" :class="{ on: sort === key }" @click="sort === key ? closeSort() : (sort = key)">
+        <button v-for="(label, key) in SORTS" :key="key" role="menuitemradio" :aria-checked="sort === key" :class="{ on: sort === key }" @click="setSort(key)">
           {{ label }}
         </button>
       </div>

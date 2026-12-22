@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
 
       <div v-if="!editing" class="actions">
         <ReactionButton :current="c.my_reaction" :size="20" @react="react" />
-        <button class="act text-btn tap-44" @click="$emit('reply', c)">{{ t._x('Reply', 'verb: reply to a comment', 'membuild-community') }}</button>
+        <button v-if="!pendingOrFailed" class="act text-btn tap-44" @click="$emit('reply', c)">{{ t._x('Reply', 'verb: reply to a comment', 'membuild-community') }}</button>
         <button v-if="canChooseBest && !reply && !pendingOrFailed" class="act text-btn" :class="{ on: c.best }" :aria-pressed="!!c.best" @click="$emit('best', c)">
           {{ c.best ? t.__('Unmark best', 'membuild-community') : t.__('Best answer', 'membuild-community') }}
         </button>

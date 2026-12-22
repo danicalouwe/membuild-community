@@ -25,6 +25,10 @@ defined( 'ABSPATH' ) || exit;
  *   GET  /me/email               your email preferences
  *   PUT  /me/email               { frequency: instant|daily|off, messages, activity }
  *   POST /me/email/confirm       send the welcome email (with its confirm button) again
+ *   PUT  /me/zone                { zone } the time zone of the member's device, sent by the app
+ *
+ * Event emails show the event's time, and a second "Your time" line when the member's own
+ * time zone (saved quietly by the app, never shown to anyone) reads a different clock time.
  *
  * Soft confirm: someone who joins is in at once and gets a welcome email whose button
  * confirms the address. Until they press it, no activity emails go to them (password
@@ -41,6 +45,7 @@ class Email {
 	const LAST_ACTIVE   = 'mbcom_last_active';
 	const UNCONFIRMED   = 'mbcom_email_unconfirmed'; // set when someone joins; removed when they confirm
 	const BANNER_AFTER  = 3 * DAY_IN_SECONDS;         // Home asks only after a few days
+	const ZONE          = 'mbcom_zone';               // the member's device time zone (an IANA name), for event emails
 
 	/* ---------- Settings ---------- */
 
@@ -231,6 +236,33 @@ class Email {
 			)
 		);
 		register_rest_route( MEMBUILD_COMMUNITY_REST_NS, '/me/email/confirm', array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'resend_welcome' ), 'permission_callback' => $member ) );
+		register_rest_route( MEMBUILD_COMMUNITY_REST_NS, '/me/zone', array( 'methods' => 'PUT', 'callback' => array( __CLASS__, 'save_zone' ), 'permission_callback' => $member ) );
+	}
+
+	/* ---------- The member's own time zone ---------- */
+
+	/**
+	 * The time zone the app last saw on the member's device, or '' when it never sent one.
+	 * Only for their own emails and their own app: never part of what other members get.
+	 */
+	public static function zone( $user_id ) {
+		$zone = (string) get_user_meta( (int) $user_id, self::ZONE, true );
+		return Helpers::is_zone( $zone ) ? $zone : '';
+	}
+
+	/** The app sends the device's time zone once, and again only when it changes. Anything that isn't a real zone name is refused. */
+	public static function save_zone( \WP_REST_Request $req ) {
+		$zone = $req['zone'];
+		if ( ! Helpers::is_zone( $zone ) ) {
+			// A zone this server doesn't know (an older PHP than the browser): forget the old one too,
+			// so emails fall back to the event's own time rather than a place they've left.
+			delete_user_meta( get_current_user_id(), self::ZONE );
+			return new \WP_Error( 'mbcom_bad_zone', __( 'That isn’t a time zone.', 'membuild-community' ), array( 'status' => 400 ) );
+		}
+		if ( self::zone( get_current_user_id() ) !== $zone ) {
+			update_user_meta( get_current_user_id(), self::ZONE, $zone );
+		}
+		return array( 'zone' => $zone );
 	}
 
 	public static function test() {
@@ -599,7 +631,7 @@ class Email {
 				$data = json_decode( (string) $r['data'], true ) ?: array();
 				$post = (int) $r['post_id'];
 				if ( str_starts_with( $r['type'], 'event_' ) ) {
-					$sections[] = self::event_section( $r['type'], $post, $data );
+					$sections[] = self::event_section( $r['type'], $post, $data, $user_id );
 					continue;
 				}
 				if ( 'post_comment' === $r['type'] ) {
@@ -759,40 +791,75 @@ class Email {
 			. '</tr></table>';
 	}
 
-	/** An event reminder, a new time or a cancellation, as a date card. */
-	private static function event_section( $type, $post_id, array $data ) {
+	/**
+	 * The times on an event card: the event's own line, and the member's own time when their
+	 * clock reads differently (with the day name when their date is different too).
+	 *
+	 * @param int                $start      Start, as a timestamp.
+	 * @param int                $end        End, as a timestamp.
+	 * @param \DateTimeZone      $event_zone The event's zone (or the site's).
+	 * @param \DateTimeZone|null $mine       The member's zone, when the app has sent one.
+	 * @return array{when: string, yours: string, box: \DateTimeZone} yours is '' when it reads the same.
+	 */
+	public static function event_times( $start, $end, \DateTimeZone $event_zone, $mine = null ) {
+		$fmt  = get_option( 'time_format' );
+		/* translators: 1: start time, 2: end time */
+		$when = sprintf( __( '%1$s to %2$s', 'membuild-community' ), wp_date( $fmt, $start, $event_zone ), wp_date( $fmt, $end, $event_zone ) . ' ' . Helpers::zone_abbr( $end, $event_zone ) );
+		$same = fn( $at ) => wp_date( 'Y-m-d H:i', $at, $mine ) === wp_date( 'Y-m-d H:i', $at, $event_zone );
+		if ( ! $mine || ( $same( $start ) && $same( $end ) ) ) { // the end too: a clock change during the event moves only one of them
+			return array( 'when' => $when, 'yours' => '', 'box' => $mine ?: $event_zone );
+		}
+		/* translators: 1: start time, 2: end time */
+		$times = sprintf( __( '%1$s to %2$s', 'membuild-community' ), wp_date( $fmt, $start, $mine ), wp_date( $fmt, $end, $mine ) . ' ' . Helpers::zone_abbr( $end, $mine ) );
+		if ( wp_date( 'Y-m-d', $start, $mine ) !== wp_date( 'Y-m-d', $start, $event_zone ) ) {
+			// Different days: both lines name their day, so neither reads as the other's.
+			/* translators: 1: the event's day, short ("Thu"), 2: its start and end time */
+			$when = sprintf( _x( '%1$s %2$s', 'the day, then the event time: "Thu 7:00 PM to 8:00 PM EST"', 'membuild-community' ), wp_date( 'D', $start, $event_zone ), $when );
+			/* translators: 1: the member's start and end time, 2: their day, short ("Fri") */
+			$times = sprintf( _x( '%1$s, %2$s', 'event time, then the day: "12:00 AM to 1:00 AM GMT, Fri"', 'membuild-community' ), $times, wp_date( 'D', $start, $mine ) );
+		}
+		/* translators: %s: the event's time in the member's own time zone, e.g. "12:00 AM to 1:00 AM GMT, Fri" */
+		return array( 'when' => $when, 'yours' => sprintf( __( 'Your time: %s', 'membuild-community' ), $times ), 'box' => $mine );
+	}
+
+	/** An event reminder, a new time or a cancellation, as a date card, in the member's own time when it's known. */
+	private static function event_section( $type, $post_id, array $data, $user_id = 0 ) {
 		global $wpdb;
 		$e = $wpdb->get_row( $wpdb->prepare( 'SELECT event_title, event_at, event_minutes, event_where, event_venue, event_tz FROM %i WHERE id = %d', Install::table( 'posts' ), $post_id ), ARRAY_A );
 		if ( ! $e || ! $e['event_at'] ) {
 			return null;
 		}
-		$tz    = $e['event_tz'] ? new \DateTimeZone( $e['event_tz'] ) : wp_timezone();
+		$tz    = Helpers::is_zone( $e['event_tz'] ) ? new \DateTimeZone( $e['event_tz'] ) : wp_timezone();
+		$mine  = self::zone( $user_id );
 		$start = strtotime( $e['event_at'] . ' UTC' );
 		$end   = $start + 60 * (int) $e['event_minutes'];
+		$times = self::event_times( $start, $end, $tz, $mine ? new \DateTimeZone( $mine ) : null );
+		$when  = $times['when'];
+		$yours = $times['yours'];
+		$box   = $times['box']; // the date box shows the member's own date
 		$label = match ( $type ) {
 			'event_changed'   => __( 'New time for an event', 'membuild-community' ),
 			'event_cancelled' => __( 'Event cancelled', 'membuild-community' ),
 			default           => ! empty( $data['soon'] ) ? __( 'Event starting soon', 'membuild-community' ) : __( 'Event tomorrow', 'membuild-community' ),
 		};
 		$where = 'online' === $e['event_where'] ? __( 'Online, link on the event page', 'membuild-community' ) : ( $e['event_venue'] ?: __( 'In person', 'membuild-community' ) );
-		/* translators: 1: start time, 2: end time */
-		$when  = sprintf( __( '%1$s to %2$s', 'membuild-community' ), wp_date( get_option( 'time_format' ), $start, $tz ), wp_date( get_option( 'time_format' ), $end, $tz ) . ' ' . Helpers::zone_abbr( $end, $tz ) );
 		$gone  = 'event_cancelled' === $type;
 		$card  = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e3e6ea;border-radius:14px"><tr>'
 			. '<td valign="middle" style="width:66px;padding:14px 0 14px 14px">'
 			. '<table role="presentation" cellpadding="0" cellspacing="0" style="width:66px;border:1px solid #e3e6ea;border-radius:10px;text-align:center">'
-			. '<tr><td style="background:' . esc_attr( self::accent() ) . ';color:' . esc_attr( self::ink() ) . ';font-size:12px;font-weight:800;padding:3px 0;border-radius:9px 9px 0 0">' . esc_html( strtoupper( wp_date( 'M', $start, $tz ) ) ) . '</td></tr>'
-			. '<tr><td style="font-size:24px;font-weight:800;line-height:1;padding:6px 0 2px;color:#16181d">' . esc_html( wp_date( 'j', $start, $tz ) ) . '</td></tr>'
-			. '<tr><td style="font-size:11px;font-weight:700;color:#6b7280;padding:0 0 6px">' . esc_html( strtoupper( wp_date( 'D', $start, $tz ) ) ) . '</td></tr>'
+			. '<tr><td style="background:' . esc_attr( self::accent() ) . ';color:' . esc_attr( self::ink() ) . ';font-size:12px;font-weight:800;padding:3px 0;border-radius:9px 9px 0 0">' . esc_html( strtoupper( wp_date( 'M', $start, $box ) ) ) . '</td></tr>'
+			. '<tr><td style="font-size:24px;font-weight:800;line-height:1;padding:6px 0 2px;color:#16181d">' . esc_html( wp_date( 'j', $start, $box ) ) . '</td></tr>'
+			. '<tr><td style="font-size:11px;font-weight:700;color:#6b7280;padding:0 0 6px">' . esc_html( strtoupper( wp_date( 'D', $start, $box ) ) ) . '</td></tr>'
 			. '</table></td>'
 			. '<td valign="middle" style="padding:14px 16px">'
 			. '<div style="font-size:17px;font-weight:700;color:#16181d;' . ( $gone ? 'text-decoration:line-through' : '' ) . '">' . esc_html( $e['event_title'] ) . '</div>'
 			. '<div style="margin-top:4px;font-size:15px;color:#4a4f59">' . esc_html( $gone ? __( 'This event won’t go ahead.', 'membuild-community' ) : $when . ' · ' . $where ) . '</div>'
+			. ( $gone || '' === $yours ? '' : '<div style="margin-top:2px;font-size:15px;color:#16181d">' . esc_html( $yours ) . '</div>' )
 			. '</td></tr></table>';
 		$url   = Events::url( $post_id );
 		return array(
 			'html'  => self::section( $label, $card, $url, __( 'See the event', 'membuild-community' ) ),
-			'text'  => strtoupper( $label ) . "\n  " . $e['event_title'] . ( $gone ? '' : "\n  " . $when . ' · ' . $where ) . "\n  " . $url . "\n",
+			'text'  => strtoupper( $label ) . "\n  " . $e['event_title'] . ( $gone ? '' : "\n  " . $when . ' · ' . $where . ( '' === $yours ? '' : "\n  " . $yours ) ) . "\n  " . $url . "\n",
 			'count' => 1,
 			/* translators: 1: what happened ("Event tomorrow"), 2: event title */
 			'title' => sprintf( __( '%1$s: %2$s', 'membuild-community' ), $label, $e['event_title'] ),

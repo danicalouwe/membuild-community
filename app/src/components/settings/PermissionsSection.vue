@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
-import { api } from '../../api.js'
+import { answered, api } from '../../api.js'
 import { cfg, levelLabel } from '../../config.js'
 import { askConfirm } from '../../lib/confirm.js'
 import { useLatest } from '../../lib/useLatest.js'
@@ -18,19 +18,31 @@ const adding = ref(false)
 const search = ref('')
 const found = ref([])
 const pick = ref(null)
+const searching = ref(false) // a search is on its way: too early to say nobody has that name
+const searchError = ref('') // the search couldn't load: say why
 const latest = useLatest()
 let searchTimer = null
 watch(search, (q) => {
   clearTimeout(searchTimer)
   latest() // a search still on its way no longer counts
   pick.value = null
+  searchError.value = ''
+  searching.value = !!q.trim()
   if (!q.trim()) return (found.value = [])
   searchTimer = setTimeout(async () => {
     const current = latest()
-    const res = await api.people(q.trim()).catch(() => ({ items: [] }))
+    let res = null
+    let failed = ''
+    try {
+      res = answered(await api.people(q.trim()))
+    } catch (e) {
+      failed = e.message
+    }
     if (!current()) return
+    searching.value = false
+    searchError.value = failed
     const taken = new Set([...form.value.moderators.map((m) => m.id), ...meta.value.built_in_staff.map((m) => m.id)])
-    found.value = res.items.filter((u) => !taken.has(u.id)).slice(0, 6)
+    found.value = (res?.items || []).filter((u) => !taken.has(u.id)).slice(0, 6)
     pick.value = found.value[0] || null
   }, 250)
 })
@@ -38,6 +50,8 @@ function openAdd() {
   search.value = ''
   found.value = []
   pick.value = null
+  searching.value = false
+  searchError.value = ''
   adding.value = true
 }
 function addModerator() {
@@ -119,7 +133,8 @@ const joined = (u) => (u.joined_at ? new Intl.DateTimeFormat(undefined, { month:
             <span class="dot pick-dot" />
           </label>
         </div>
-        <p v-else-if="search.trim()" class="dlg-text">{{ t.__('Nobody by that name yet.', 'membuild-community') }}</p>
+        <p v-else-if="searchError" class="error-text" role="alert">{{ searchError }}</p>
+        <p v-else-if="search.trim() && !searching" class="dlg-text">{{ t.__('Nobody by that name yet.', 'membuild-community') }}</p>
         <div class="dlg-act">
           <button type="button" class="btn" @click="adding = false">{{ t.__('Cancel', 'membuild-community') }}</button>
           <button type="button" class="btn btn-primary" :disabled="!pick" @click="addModerator">{{ pick ? t.sprintf(/* translators: %s: a first name */ t.__('Make %s a moderator', 'membuild-community'), first(pick)) : t.__('Make them a moderator', 'membuild-community') }}</button>
@@ -153,6 +168,10 @@ const joined = (u) => (u.joined_at ? new Intl.DateTimeFormat(undefined, { month:
 
 .who strong {
   font-size: var(--fs-lg);
+}
+
+.who small {
+  overflow-wrap: anywhere; /* a level's name can be one long word */
 }
 
 .add {

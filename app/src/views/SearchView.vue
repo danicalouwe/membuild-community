@@ -46,6 +46,7 @@ const nextPage = ref(null)
 const loading = ref(false)
 const loadingMore = ref(false)
 const failed = ref(false) // #157: the search itself didn't work (slow or offline), not "nothing matches"
+const moreFailed = ref(0) // the page of a filter's list that couldn't load: the list isn't at its end
 
 async function loadGroups() {
   const current = latest()
@@ -74,21 +75,23 @@ async function loadGroups() {
 
 let asked = 0
 async function loadKind(page = 1) {
+  const mine = ++asked // also on All, so a late answer for the filter before can't land on it
   if (type.value === 'all' || !words.value.length) return
-  const mine = ++asked
   if (page === 1) {
     items.value = []
     failed.value = false // a new filter or search starts clean; the groups' own failure is loadGroups'
   }
+  moreFailed.value = 0
   loadingMore.value = true
   try {
     const res = await api.search(q.value, type.value, page)
     if (mine !== asked) return
     items.value = page === 1 ? res.items : [...items.value, ...res.items]
     nextPage.value = res.next_page
-  } catch {
+  } catch (e) {
     if (mine === asked) {
       if (page === 1) failed.value = true
+      else if (e?.code !== 'rest_invalid_param') moreFailed.value = page // past the server's last page (50) there is nothing to try again
       nextPage.value = null
     }
   } finally {
@@ -116,7 +119,9 @@ watch(typed, (value) => {
 })
 function submit() {
   clearTimeout(timer)
-  router.replace({ query: { ...route.query, q: typed.value.trim() || undefined } })
+  const text = typed.value.trim()
+  // New words start on All, as they do without Enter: the filter picked before may have nothing for them.
+  router.replace({ query: { ...route.query, q: text || undefined, type: text === q.value ? route.query.type : undefined } })
   input.value?.blur() // closes the phone keyboard
 }
 function clear() {
@@ -262,6 +267,10 @@ const searched = computed(() => {
           <template v-if="loadingMore">
             <div v-for="n in items.length ? 2 : 4" :key="`sk${n}`" class="sk sk-wait"><span class="skeleton" /><span><span class="skeleton" /><span class="skeleton" /></span></div>
           </template>
+          <div v-if="moreFailed" class="see-all more-failed">
+            <strong role="alert">{{ t.__('Search didn’t work', 'membuild-community') }}</strong>
+            <button type="button" class="btn-grey" @click="loadKind(moreFailed)"><Icon name="retry" :size="19" /> {{ t.__('Try again', 'membuild-community') }}</button>
+          </div>
           <span v-if="nextPage" ref="moreSpot" class="more-spot" aria-hidden="true" />
         </section>
       </template>
@@ -351,6 +360,12 @@ const searched = computed(() => {
   justify-content: center;
   padding: 12px 16px 10px;
   border-top: 1px solid var(--border);
+}
+
+.more-failed {
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
 }
 
 .btn-grey {

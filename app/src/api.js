@@ -26,6 +26,11 @@ export class ApiError extends Error {
 export function noAnswerError() {
   return new ApiError(t.__('No answer from the server. Check your connection and try again.', 'membuild-community'), 0, 'no_answer')
 }
+// An answer that isn't JSON (a PHP warning printed before it) comes back as null: no answer worth showing.
+export function answered(res) {
+  if (!res) throw noAnswerError()
+  return res
+}
 const plainFailure = (signal) => (e) => {
   throw signal?.timedOut || e?.name === 'TimeoutError' || e instanceof TypeError ? noAnswerError() : e
 }
@@ -317,6 +322,7 @@ export const api = {
   firstRunInvited: () => request('/first-run/invited', { method: 'POST' }),
   firstRunHide: () => request('/first-run/hide', { method: 'POST' }),
   resendWelcome: () => request('/me/email/confirm', { method: 'POST' }),
+  saveZone: (zone) => request('/me/zone', { method: 'PUT', body: { zone } }),
   places: () => request('/places'),
   place: (id) => request(`/places/${id}`),
   createPlace: (body) => request('/places', { method: 'POST', body }),

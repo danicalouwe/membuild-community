@@ -122,6 +122,8 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere; /* a level's name can be one long word */
 }
 
 .row strong {

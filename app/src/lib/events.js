@@ -169,6 +169,7 @@ export function zonedToDate(date, time, tz) {
   const [y, m, d] = date.split('-').map(Number)
   const [hh, mm] = time.split(':').map(Number)
   const guess = Date.UTC(y, m - 1, d, hh, mm)
+  if (Number.isNaN(guess)) return new Date(NaN) // an empty or half-typed date or time: no moment yet, and the callers check for that
   let at = guess - offsetMin(new Date(guess), tz) * 60000
   at = guess - offsetMin(new Date(at), tz) * 60000 // once more, for the day summer time changes
   return new Date(at)

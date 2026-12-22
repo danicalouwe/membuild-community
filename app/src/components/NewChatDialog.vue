@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { api } from '../api.js'
+import { answered, api } from '../api.js'
 import Avatar from './Avatar.vue'
 import Icon from './Icon.vue'
 import BaseDialog from './BaseDialog.vue'
@@ -20,16 +20,29 @@ const picked = ref([])
 const title = ref('')
 const starting = ref(false)
 const error = ref('')
+const searchError = ref('') // why the list couldn't load
 const input = ref(null)
 let searchTimer = null
 
 const isGroup = computed(() => picked.value.length > 1)
 
 const latest = useLatest()
+const listedFor = ref(null) // the words the list on screen answers; null before the first answer
 async function search() {
   const current = latest() // a slow, older search never replaces a newer one
-  const res = await api.people(query.value.trim()).catch(() => ({ items: [] }))
-  if (current()) results.value = res.items
+  const words = query.value.trim()
+  try {
+    const res = answered(await api.people(words))
+    if (!current()) return
+    results.value = res.items
+    listedFor.value = words
+    searchError.value = ''
+  } catch (err) {
+    if (!current()) return
+    results.value = []
+    listedFor.value = null
+    searchError.value = err.message
+  }
 }
 watch(query, () => {
   clearTimeout(searchTimer)
@@ -42,6 +55,19 @@ function toggle(person) {
   else picked.value.splice(i, 1)
   query.value = ''
   nextTick(() => input.value?.focus())
+}
+
+// Enter picks the first person found. Pressed before the list has caught up with the words typed,
+// it waits for that list, so it never picks whoever was first in the old one.
+async function pickFirst() {
+  const words = query.value.trim()
+  if (words !== listedFor.value) {
+    if (!words) return // someone was picked a moment ago, and the list is still theirs
+    clearTimeout(searchTimer)
+    await search()
+    if (query.value.trim() !== words || listedFor.value !== words) return
+  }
+  if (results.value[0]) toggle(results.value[0])
 }
 
 async function start() {
@@ -74,20 +100,20 @@ const startGroup = (n) => t.sprintf(/* translators: %d: number of people in the 
         {{ p.name }}
         <Icon name="close" :size="12" />
       </button>
-      <input ref="input" v-model="query" :placeholder="t.__('Search members', 'membuild-community')" :aria-label="t.__('Search members', 'membuild-community')" @keydown.enter.prevent="results[0] && toggle(results[0])" />
+      <input ref="input" v-model="query" :placeholder="t.__('Search members', 'membuild-community')" :aria-label="t.__('Search members', 'membuild-community')" @keydown.enter.prevent="pickFirst" />
     </div>
 
     <input v-if="isGroup" v-model="title" class="title" maxlength="80" :placeholder="t.__('Group name (optional)', 'membuild-community')" :aria-label="t.__('Group name', 'membuild-community')" />
 
     <ul class="people">
       <li v-for="p in results" :key="p.id">
-        <button :class="{ on: picked.some((x) => x.id === p.id) }" @click="toggle(p)">
+        <button :class="{ on: picked.some((x) => x.id === p.id) }" :aria-pressed="picked.some((x) => x.id === p.id)" @click="toggle(p)">
           <Avatar :user="p" :size="40" badge />
           <span>{{ p.name }}</span>
           <span class="check" aria-hidden="true">✓</span>
     </button>
   </li>
-  <li v-if="!results.length" class="empty">{{ t.__('No members found.', 'membuild-community') }}</li>
+  <li v-if="!results.length && (searchError || listedFor !== null)" class="empty">{{ searchError || t.__('No members found.', 'membuild-community') }}</li>
     </ul>
 
     <p v-if="error" class="error-text">{{ error }}</p>

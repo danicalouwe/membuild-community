@@ -4,7 +4,7 @@ import { askConfirm } from '../lib/confirm.js'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { api } from '../api.js'
+import { api, noAnswerError } from '../api.js'
 import { cfg } from '../config.js'
 import { applyAccent } from '../lib/theme.js'
 import { drawIcon } from '../lib/pwa.js'
@@ -160,7 +160,9 @@ function take(res) {
 
 onMounted(async () => {
   try {
-    take(await api.settings())
+    const res = await api.settings()
+    if (!res?.settings) throw noAnswerError() // an answer that isn't data
+    take(res)
   } catch (err) {
     error.value = err.message
   }
@@ -180,6 +182,8 @@ async function save() {
   const oldBase = cfg.basePath
   try {
     const res = await api.saveSettings(form.value)
+    // An answer that isn't data (a cached page, a warning printed before it): nothing to take in.
+    if (!res?.settings || !res.config) throw noAnswerError()
     take(res)
     logoUpload.value = null
     cfg.community = { ...cfg.community, ...res.config }
@@ -227,7 +231,7 @@ onBeforeRouteLeave(mayLeave)
 onBeforeRouteUpdate((to, from) => (to.params.section === from.params.section ? true : mayLeave()))
 // A new page starts clean: no message left over from the last one.
 watch(page, () => {
-  error.value = ''
+  if (form.value) error.value = '' // settings that never loaded keep saying so on every page
   notice.value = ''
 })
 
@@ -342,7 +346,8 @@ const resultsSaid = computed(() => (!query.value.trim() ? '' : results.value.len
   <div v-if="onPhone && !openId" class="phone-list page-in">
     <h1>{{ t.__('Community settings', 'membuild-community') }}</h1>
     <p class="phone-intro">{{ t.__('Changes here affect the whole community.', 'membuild-community') }}</p>
-    <div v-if="!form" class="phone-rows" aria-hidden="true"><div v-for="n in 8" :key="n" class="phone-row"><span class="skeleton" style="width: 40px; height: 40px; border-radius: 12px" /><span style="flex: 1"><span class="skeleton" style="display: block; width: 50%; height: 16px" /><span class="skeleton" style="display: block; width: 70%; height: 12px; margin-top: 8px" /></span></div></div>
+    <p v-if="!form && error" class="card state">{{ error }}</p>
+    <div v-else-if="!form" class="phone-rows" aria-hidden="true"><div v-for="n in 8" :key="n" class="phone-row"><span class="skeleton" style="width: 40px; height: 40px; border-radius: 12px" /><span style="flex: 1"><span class="skeleton" style="display: block; width: 50%; height: 16px" /><span class="skeleton" style="display: block; width: 70%; height: 12px; margin-top: 8px" /></span></div></div>
     <nav v-else :aria-label="t.__('Settings', 'membuild-community')">
       <template v-for="g in GROUPS" :key="g.id">
         <h2 class="phone-group">{{ g.label }}</h2>
@@ -413,7 +418,8 @@ const resultsSaid = computed(() => (!query.value.trim() ? '' : results.value.len
 
   </div>
 
-  <div v-if="dirty || error || notice" class="savebar card" :class="{ ok: notice && !dirty, solo: openId, listed: onPhone && !openId }">
+  <!-- Settings that couldn't load say so in the page itself, not here as well. -->
+  <div v-if="form && (dirty || error || notice)" class="savebar card" :class="{ ok: notice && !dirty, solo: openId, listed: onPhone && !openId }">
       <span v-if="error" class="err">{{ error }}</span>
       <span v-else-if="notice && !dirty">{{ notice }}</span>
       <span v-else class="unsaved">{{ onPhone ? t.__('Unsaved changes', 'membuild-community') : t.__('You have unsaved changes', 'membuild-community') }}</span>

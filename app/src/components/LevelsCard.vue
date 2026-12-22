@@ -68,6 +68,12 @@ header {
   gap: 14px;
 }
 
+/* A level's name can be one long word (up to 30 letters): it wraps in the header, the "to next" line and the ladder. */
+header > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 header strong {
   display: block;
   font-size: var(--fs-2xl);
@@ -105,6 +111,7 @@ header span {
   margin: 10px 0 0;
   color: var(--text-2);
   font-size: var(--fs-md);
+  overflow-wrap: anywhere;
 }
 
 ol {
@@ -184,6 +191,7 @@ li.mine {
 .ltext strong {
   font-size: var(--fs-lg);
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .ltext small {

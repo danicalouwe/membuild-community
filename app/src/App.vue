@@ -1,7 +1,7 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from './api.js'
+import { answered, api } from './api.js'
 import { cfg, feature, initialsOf } from './config.js'
 import { startApp } from './lib/pwa.js'
 import { tabs } from './router.js'
@@ -19,6 +19,8 @@ import MemberViewToggle from './components/MemberViewToggle.vue'
 import { asMember, canSeeAsMember, formBarsOpen } from './lib/preview.js'
 import { replacement } from './lib/slots.js'
 import { me, refreshStats } from './stores/me.js'
+import { watchPost } from './stores/feed.js'
+import { showToast } from './lib/toast.js'
 import { levelShown } from './lib/popups.js'
 import { openChat } from './stores/chatDock.js'
 import { messages, startPulse } from './stores/messages.js'
@@ -27,9 +29,11 @@ import { useLatest } from './lib/useLatest.js'
 import { video } from './lib/videoDock.js'
 import { watchSettle } from './lib/settle.js'
 import { dialogJustClosed } from './lib/layers.js'
+import { REOPEN_ANYWHERE, useFailedPosts } from './lib/failedPosts.js'
 
 const PostDialog = defineAsyncComponent(() => import('./components/PostDialog.vue'))
 const PostGoneNote = defineAsyncComponent(() => import('./components/PostGoneNote.vue'))
+const CreatePostDialog = defineAsyncComponent(() => import('./components/CreatePostDialog.vue'))
 // The dock pulls in the whole chat view, so it loads after the first paint.
 const ChatDock = defineAsyncComponent(() => import('./components/ChatDock.vue'))
 const VideoDock = defineAsyncComponent(() => import('./components/VideoDock.vue'))
@@ -147,8 +151,9 @@ watch(
     const current = latestLink() // following a second link quickly: the first answer is ignored
     if (!id) return (linked.value = null)
     goneLink.value = null
-    const post = await api.post(Number(id)).catch((err) => {
+    const post = await api.post(Number(id)).then(answered).catch((err) => {
       if (current() && err?.status === 404) goneLink.value = err.code === 'mbcom_post_locked' ? 'locked' : 'deleted'
+      else if (current()) showToast(err.message) // any other failure (no connection, a server error) says so, instead of nothing opening
       return null
     })
     if (!current()) return
@@ -157,6 +162,13 @@ watch(
   },
   { immediate: true },
 )
+// The opened post is in no list, so it's registered while it's open (as an event's page does): a Like,
+// a new comment or a deleted one then shows on it at once, not only on its card behind it.
+let unwatchLinked = null
+watch(linked, (post) => {
+  unwatchLinked?.()
+  unwatchLinked = post ? watchPost(post) : null
+})
 // The note goes when the member leaves the page.
 watch(
   () => route.path,
@@ -166,6 +178,10 @@ function closeLinked() {
   const { post, comment, ...query } = route.query
   router.replace({ query })
 }
+
+// A post that couldn't be sent, when the composer it was written in isn't on the page any more.
+const failedPost = shallowRef(null)
+useFailedPosts({ event: REOPEN_ANYWHERE, show: (draft) => (failedPost.value = draft) })
 
 // Loads my level and records today's visit (daily point and streak).
 // The top tabs' words: if any word spills out of its tab (or the row out of the bar), show icons
@@ -335,6 +351,7 @@ const shellData = computed(() => ({
     </nav>
     </ThemeSlot>
 
+    <CreatePostDialog v-if="failedPost" :draft="failedPost" :place="failedPost.place" @close="failedPost = null" />
     <PostDialog v-if="linked" :key="linked.id" :post="linked" :highlight="Number(route.query.comment) || 0" @close="closeLinked" />
     <ChatDock v-if="showDock" />
     <MemberViewToggle v-else-if="canSeeAsMember && !(!isWide && ((route.name === 'messages' && route.params.threadId) || route.name === 'reels' || formBarsOpen))" /><!-- not over an open chat, the Reels buttons or an event form's bottom bar on a phone (#167) -->

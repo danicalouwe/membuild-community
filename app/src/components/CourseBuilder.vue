@@ -16,6 +16,7 @@ import { localToday, realDay } from '../lib/time.js'
 import { offerButton } from '../lib/offer.js'
 import { showToast } from '../lib/toast.js'
 import { syncCourseSaved } from '../lib/courseCards.js'
+import { useMenu } from '../lib/useMenu.js'
 
 /**
  * The course builder (Version 2), for owners: Lessons (sections and lessons,
@@ -427,12 +428,13 @@ function setAccess(mode) {
 function toggleGroup(id, on) {
   const ids = new Set(props.course.access_groups || [])
   on ? ids.add(id) : ids.delete(id)
-  groupPicker.value = false
+  closeGroupPicker()
   saveCourse({ access_groups: [...ids] })
 }
 // The membership whose button everyone else sees: the first chosen one that has a button
 // (the server picks the same way). Its price and link are set once, in Memberships.
-const groupPicker = ref(false)
+// The shared menu: Escape or a click outside closes it, and the arrow keys move through the memberships.
+const { open: groupPicker, root: groupRoot, trigger: groupTrigger, list: groupList, toggle: toggleGroupPicker, close: closeGroupPicker, onKeydown: onGroupKey } = useMenu()
 const chosenGroups = computed(() => (groups.value || []).filter((g) => (props.course.access_groups || []).includes(g.id)))
 const shown = computed(() => chosenGroups.value.find((g) => g.offer) || chosenGroups.value[0] || null)
 const alsoOpens = computed(() => (shown.value?.courses || []).filter((c) => c.id !== props.course.id).map((c) => c.title))
@@ -714,9 +716,9 @@ const counter = computed(() => `${form.value.description.length} / 160`)
             <template v-else>
               <div class="ms-pick">
                 <span v-for="g in chosenGroups" :key="g.id" class="ms-chip">{{ g.name }}<button type="button" :aria-label="t.sprintf(t.__('Remove %s', 'membuild-community'), g.name)" @click="toggleGroup(g.id, false)"><Icon name="close" :size="14" /></button></span>
-                <span v-if="groups.some((g) => !(course.access_groups || []).includes(g.id))" class="ms-more">
-                  <button type="button" class="ms-add" :aria-expanded="groupPicker" @click="groupPicker = !groupPicker">+ {{ t.__('Add a membership', 'membuild-community') }}</button>
-                  <span v-if="groupPicker" class="ms-menu card" role="menu">
+                <span v-if="groups.some((g) => !(course.access_groups || []).includes(g.id))" class="ms-more" :ref="groupRoot">
+                  <button :ref="groupTrigger" type="button" class="ms-add" aria-haspopup="menu" :aria-expanded="groupPicker" @click="toggleGroupPicker">+ {{ t.__('Add a membership', 'membuild-community') }}</button>
+                  <span v-if="groupPicker" :ref="groupList" class="ms-menu card" role="menu" @keydown="onGroupKey">
                     <button v-for="g in groups.filter((x) => !(course.access_groups || []).includes(x.id))" :key="g.id" type="button" role="menuitem" @click="toggleGroup(g.id, true)">{{ g.name }}</button>
                   </span>
                 </span>
@@ -1246,6 +1248,17 @@ const counter = computed(() => `${form.value.description.length} / 160`)
 .handle-wrap .menu {
   right: auto;
   left: 0;
+  /* "Move to (section)" names the section. The menu still grows to fit a longer word, up to a
+     width that fits a phone; past that the word wraps instead of widening the page. */
+  max-width: min(360px, calc(100vw - 48px));
+  overflow-wrap: break-word;
+}
+
+/* These rows have no icon. As plain blocks (a button still centers its words) the words can wrap
+   inside the row. */
+.handle-wrap .menu button {
+  display: block;
+  width: 100%;
 }
 
 .menu button {

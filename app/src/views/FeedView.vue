@@ -131,23 +131,29 @@ function scrollTop() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-async function showNew() {
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+async function getNewest() {
   // Refresh what's on screen, and Latest too when it isn't, since the count is measured against it.
   const views = list.value === lists.latest || !lists.latest.loaded ? [list.value] : [list.value, lists.latest]
   const done = await Promise.all(views.map(refresh))
   // Only a refresh that really ran clears the pill; otherwise the next pulse decides.
-  if (done.every(Boolean)) messages.newPosts = 0
+  const ok = done.every(Boolean)
+  if (ok) messages.newPosts = 0
   pulseNow()
+  return ok
+}
+function showNew() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  return getNewest()
+}
+// Asks again for what failed: the newest posts (pull to refresh, “2 new posts”), or the next ones down.
+async function tryAgain() {
+  const l = list.value
+  if (!l.stale) return loadMore(l)
+  if (!(await showNew()) && l.error) showToast(l.error)
 }
 
 // Phones: pull down at the top of Home to get the newest posts (lib/pullRefresh.js).
-const { pull, refreshing } = usePullToRefresh(async () => {
-  const views = list.value === lists.latest || !lists.latest.loaded ? [list.value] : [list.value, lists.latest]
-  const done = await Promise.all(views.map(refresh))
-  if (done.every(Boolean)) messages.newPosts = 0
-  pulseNow()
-})
+const { pull, refreshing } = usePullToRefresh(getNewest)
 
 onActivated(startWatching)
 onDeactivated(stopWatching)
@@ -253,7 +259,7 @@ const newPosts = (n) => t.sprintf(/* translators: %d: number of new posts waitin
     <template v-if="!list.loaded"><PostSkeleton v-for="n in 3" :key="n" /></template>
 
     <p v-if="list.error" class="status">
-      {{ t.__("Couldn't load posts.", 'membuild-community') }} <button class="retry" @click="loadMore(list)">{{ t.__('Try again', 'membuild-community') }}</button>
+      {{ t.__("Couldn't load posts.", 'membuild-community') }} <button class="retry" @click="tryAgain">{{ t.__('Try again', 'membuild-community') }}</button>
     </p>
     <section v-else-if="ownerEmpty" class="card first-post">
       <span class="wave"><Icon name="hand" :size="30" /></span>

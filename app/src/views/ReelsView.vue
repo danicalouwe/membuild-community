@@ -369,7 +369,7 @@ function onKey(e) {
   if (reporting.value || (dialog && dialog !== commentsSheet.value)) return
   // Space presses the button someone walked to with Tab (Like, Comments, Close) instead of pausing the reel.
   // After a click on a button, Space still pauses, and so it does when that button is on a reel that has scrolled away.
-  const reel = el?.closest('.reel')
+  const reel = el?.closest('.reel[data-index]') // not the page with Try again or Create a reel
   if (e.key === ' ' && onTabbedButton(el) && !(reel && Number(reel.dataset.index) !== active.value)) return
   if (e.key === 'ArrowDown' || e.key === 'j') (e.preventDefault(), go(1))
   else if (e.key === 'ArrowUp' || e.key === 'k') (e.preventDefault(), go(-1))
@@ -411,8 +411,12 @@ const wide = ref(wideQuery.matches)
 const onWide = (e) => (wide.value = e.matches)
 wideQuery.addEventListener('change', onWide)
 onBeforeUnmount(() => wideQuery.removeEventListener('change', onWide))
-watch(active, () => {
-  if (commentsFor.value && wide.value && current.value) commentsFor.value = current.value
+// By the reel, not its place in the list: deleting one puts the next reel in the same place.
+watch(() => current.value?.id, () => {
+  if (commentsFor.value && wide.value) {
+    if (current.value) commentsFor.value = current.value
+    else if (!list.items.length) commentsFor.value = null
+  }
   moreOpen.value = false
 })
 useDialog(commentsSheet, { open: () => !!commentsFor.value, onClose: () => (commentsFor.value = null) })
@@ -503,6 +507,11 @@ onMounted(async () => {
     pendingReelFile.value = null
   }
 
+  await start()
+})
+
+/** Loads the reels and goes to the one in the address. Also Try again, when they couldn't load. */
+async function start() {
   if (!list.loaded) await loadMore(list)
   if (!alive) return
 
@@ -527,8 +536,10 @@ onMounted(async () => {
   }
 
   await nextTick()
-  if (alive) playCurrent()
-})
+  if (!alive) return
+  onScroll() // after Try again, the reel now on screen may not be the first
+  playCurrent()
+}
 
 onBeforeUnmount(() => {
   alive = false
@@ -674,7 +685,7 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
       </section>
       </ThemeSlot>
       <!-- Loading: a reel's shape in dark grey (video, name and caption, the buttons down the side). -->
-      <section v-else-if="!list.loaded" class="reel" aria-busy="true">
+      <section v-else-if="!list.loaded && !list.error" class="reel" aria-busy="true">
         <div class="box reel-sk sk-wait" style="--ar: 9 / 16">
           <div class="sk-dark frame-sk" />
           <div class="sk-cap">
@@ -684,6 +695,10 @@ const commentCount = (n) => t.sprintf(/* translators: %d: number of comments */ 
           </div>
           <div class="sk-rail sk-wait"><span v-for="n in 4" :key="n" class="sk-dark" /></div>
         </div>
+      </section>
+      <section v-else-if="!list.loaded" class="reel empty empty-state">
+        <p class="empty-state-text">{{ list.error }}</p>
+        <button class="btn btn-lg btn-ghost" @click="start">{{ t.__('Try again', 'membuild-community') }}</button>
       </section>
     </div>
 

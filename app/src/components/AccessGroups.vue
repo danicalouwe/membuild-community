@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { api } from '../api.js'
+import { api, noAnswerError } from '../api.js'
 import Avatar from './Avatar.vue'
 import BaseDialog from './BaseDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import Icon from './Icon.vue'
 import { offerButton } from '../lib/offer.js'
 import { t } from '../lib/i18n.js'
+import { useMenu } from '../lib/useMenu.js'
 import { useDraft } from './settings/context.js'
 
 /**
@@ -31,6 +32,7 @@ const shop = ref(null) // FluentCart's products when it's active: [{ id, label }
 const shopLogo = ref('') // FluentCart's own logo, from its plugin
 const shopAddress = ref(null) // FluentCart's Checkout fields page, when it still asks for a billing address
 const loaded = ref(false)
+const loadFailed = ref(false) // the list couldn't load: say why, not "No memberships yet"
 const error = ref('')
 
 async function run(fn) {
@@ -43,8 +45,9 @@ async function run(fn) {
 }
 
 async function load() {
-  await run(async () => {
+  const ok = await run(async () => {
     const res = await api.groups()
+    if (!res?.items) throw noAnswerError() // an answer that isn't data
     groups.value = res.items.map(withForm)
     if (groups.value.length === 1) open.value = new Set([groups.value[0].id])
     roles.value = res.roles
@@ -52,7 +55,9 @@ async function load() {
     shop.value = res.fluentcart || null
     shopAddress.value = res.fluentcart_address || null
     shopLogo.value = res.fluentcart_logo || ''
+    return true
   })
+  loadFailed.value = !ok && !groups.value.length // an older list still on screen stays as it is
   loaded.value = true
 }
 onMounted(load)
@@ -120,9 +125,19 @@ const dropCourse = (g, id) => update(g, { course_ids: g.courses.map((c) => c.id)
 
 /* ---------- Roles ---------- */
 const rolePicker = ref(0) // id of the membership whose role list is open
+// The shared menu: Escape or a click outside closes it, and the arrow keys move through the roles.
+const { open: roleMenu, root: roleRoot, trigger: roleTrigger, list: roleList, toggle: toggleRoleMenu, close: closeRoleMenu, onKeydown: onRoleKey } = useMenu()
+// At once (sync): going straight from one membership's list to another's closes the first, and a
+// late reset here would wipe the one just picked, leaving the menu open for nobody.
+watch(roleMenu, (o) => !o && (rolePicker.value = 0), { flush: 'sync' })
+function toggleRoles(e, g) {
+  if (roleMenu.value && rolePicker.value !== g.id) closeRoleMenu({ focus: false })
+  rolePicker.value = g.id
+  setTimeout(() => toggleRoleMenu(e))
+}
 const roleName = (key) => roles.value.find((r) => r.key === key)?.name || key
 const addRole = (g, key) => {
-  rolePicker.value = 0
+  closeRoleMenu()
   return update(g, { roles: [...g.roles, key] })
 }
 const dropRole = (g, key) => update(g, { roles: g.roles.filter((r) => r !== key) })
@@ -130,10 +145,25 @@ const dropRole = (g, key) => update(g, { roles: g.roles.filter((r) => r !== key)
 /* ---------- People ---------- */
 const people = ref(null) // { group, members, search, found }
 async function openPeople(g) {
-  people.value = { group: g, members: [], search: '', found: [], loading: true }
-  const res = await run(() => api.groupMembers(g.id))
-  if (people.value) people.value = { ...people.value, members: res?.items || [], loading: false }
+  people.value = { group: g, members: [], search: '', found: [], loading: true, failed: '' }
+  // The window keeps its own "couldn't load" words, so a search or an Add after it doesn't wipe them.
+  let res = null
+  let failed = ''
+  try {
+    res = await api.groupMembers(g.id)
+    if (!res?.items) throw noAnswerError()
+  } catch (e) {
+    failed = e.message
+  }
+  // Only the window this answer is for: another membership's window may be open by now.
+  if (people.value?.group === g) people.value = { ...people.value, members: res?.items || [], loading: false, failed }
 }
+// Each window shows a failed step inside itself, where the owner is looking (the page's own
+// line is behind the window). It opens clean: a message from an earlier try stays out of it.
+watch(
+  () => !!(creating.value || renaming.value || choosing.value || people.value),
+  (open) => open && (error.value = ''),
+)
 let timer
 watch(
   () => people.value?.search,
@@ -157,6 +187,7 @@ async function addPerson(m) {
   const res = await run(() => api.addToGroup(g.id, [m.id]))
   if (res && people.value) {
     people.value.members = res.items
+    people.value.failed = ''
     people.value.found = people.value.found.filter((x) => x.id !== m.id)
   }
 }
@@ -228,7 +259,7 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
 
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
 
-    <div v-if="loaded && !groups.length" class="none">
+    <div v-if="loaded && !groups.length && !loadFailed" class="none">
       <span class="none-icon"><Icon name="lock" :size="26" /></span>
       <strong>{{ t.__('No memberships yet', 'membuild-community') }}</strong>
       <p>{{ t.__('Make one when some courses are only for paying members or a small group. Until then, every course is open to every member.', 'membuild-community') }}</p>
@@ -272,9 +303,9 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
           <p>{{ t.__('Use this when WP Fusion, FluentCRM or your membership plugin gives buyers a WordPress role.', 'membuild-community') }}</p>
           <div class="chips">
             <span v-for="r in g.roles" :key="r" class="chip">{{ roleName(r) }}<button :aria-label="removeLabel(roleName(r))" @click="dropRole(g, r)"><Icon name="close" :size="14" /></button></span>
-            <span class="pick">
-              <button class="chip add" :aria-expanded="rolePicker === g.id" @click="rolePicker = rolePicker === g.id ? 0 : g.id">+ {{ t.__('Add a role', 'membuild-community') }}</button>
-              <span v-if="rolePicker === g.id" class="menu card" role="menu">
+            <span :ref="(el) => rolePicker === g.id && roleRoot(el)" class="pick">
+              <button :ref="(el) => rolePicker === g.id && roleTrigger(el)" class="chip add" aria-haspopup="menu" :aria-expanded="roleMenu && rolePicker === g.id" @click="toggleRoles($event, g)">+ {{ t.__('Add a role', 'membuild-community') }}</button>
+              <span v-if="roleMenu && rolePicker === g.id" :ref="roleList" class="menu card" role="menu" @keydown="onRoleKey">
                 <button v-for="r in roles.filter((x) => !g.roles.includes(x.key))" :key="r.key" role="menuitem" @click="addRole(g, r.key)">{{ r.name }}</button>
               </span>
             </span>
@@ -365,6 +396,7 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
           </li>
         </ul>
         <p class="help">{{ t.__('Next you can add people and choose how they get it.', 'membuild-community') }}</p>
+        <p v-if="error" class="error-text" role="alert">{{ error }}</p>
         <div class="actions">
           <button type="button" class="btn btn-lg btn-ghost" @click="creating = null">{{ t.__('Cancel', 'membuild-community') }}</button>
           <button class="btn btn-lg btn-primary" :disabled="busy || !creating.name.trim()">{{ t.__('Create membership', 'membuild-community') }}</button>
@@ -378,6 +410,7 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
         <label class="lbl" for="ms-rename">{{ t.__('Name', 'membuild-community') }}</label>
         <input id="ms-rename" v-model="renaming.name" class="field" maxlength="80" autofocus />
         <p class="help">{{ t.__('Members see this name on locked courses, for example “Part of VIP coaching”.', 'membuild-community') }}</p>
+        <p v-if="error" class="error-text" role="alert">{{ error }}</p>
         <div class="actions">
           <button type="button" class="btn btn-lg btn-ghost" @click="renaming = null">{{ t.__('Cancel', 'membuild-community') }}</button>
           <button class="btn btn-lg btn-primary" :disabled="!renaming.name.trim()">{{ t.__('Save', 'membuild-community') }}</button>
@@ -394,6 +427,7 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
             <label><input type="checkbox" :checked="choosing.courses.has(c.id)" @change="toggleIn(choosing.courses, c.id)" /> {{ c.title }}</label>
           </li>
         </ul>
+        <p v-if="error" class="error-text" role="alert">{{ error }}</p>
         <div class="actions">
           <button class="btn btn-lg btn-ghost" @click="choosing = null">{{ t.__('Cancel', 'membuild-community') }}</button>
           <button class="btn btn-lg btn-primary" @click="saveCourses">{{ t.__('Save', 'membuild-community') }}</button>
@@ -414,14 +448,15 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
             <button class="btn btn-primary" @click="addPerson(m)">{{ t.__('Add', 'membuild-community') }}</button>
           </li>
         </ul>
-        <p class="lbl">{{ peopleOf(people.members.length) }}</p>
+        <p v-if="error || people.failed" class="error-text" role="alert">{{ error || people.failed }}</p>
+        <p v-if="!people.failed" class="lbl">{{ peopleOf(people.members.length) }}</p>
         <ul v-if="people.members.length" class="people">
           <li v-for="m in people.members" :key="m.id">
             <Avatar :user="m" :size="40" /> <span>{{ m.name }}</span>
             <button class="btn btn-ghost" :aria-label="removeLabel(m.name)" @click="dropPerson(m)">{{ t.__('Remove', 'membuild-community') }}</button>
           </li>
         </ul>
-        <p v-else-if="!people.loading" class="help">{{ t.__('Nobody added yet. Search for a name above.', 'membuild-community') }}</p>
+        <p v-else-if="!people.loading && !people.failed" class="help">{{ t.__('Nobody added yet. Search for a name above.', 'membuild-community') }}</p>
         <div class="actions">
           <button class="btn btn-lg btn-primary" @click="closePeople">{{ t.__('Done', 'membuild-community') }}</button>
         </div>
@@ -452,6 +487,7 @@ const removeLabel = (name) => t.sprintf(/* translators: %s: a name */ t.__('Remo
   margin: 0;
   padding: 28px 22px 4px;
   font-size: var(--fs-5xl);
+  overflow-wrap: anywhere; /* a long one-word membership name wraps instead of being cut off */
 }
 
 .ms-head {

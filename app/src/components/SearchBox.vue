@@ -28,6 +28,7 @@ const query = ref('')
 const open = ref(false) // the box (on narrow screens) or the results under it
 const groups = ref(null)
 const loading = ref(false)
+const failed = ref(false) // the search itself didn't work, not "nothing matches" (the results page says the same, #157)
 const words = computed(() => searchWords(query.value))
 
 const GROUPS = [
@@ -61,12 +62,16 @@ async function load() {
   try {
     const res = await api.search(query.value.trim())
     if (current()) {
+      failed.value = false
       groups.value = res.groups
       total.value = res.total || 0
       totalMax.value = !!res.total_max
     }
   } catch {
-    if (current()) groups.value = {}
+    if (current()) {
+      groups.value = {}
+      failed.value = true
+    }
   } finally {
     if (current()) loading.value = false
   }
@@ -172,7 +177,7 @@ const noneLabel = computed(() => t.sprintf(/* translators: %s: the search text *
           <template v-if="loading && !groups">
             <div v-for="n in 4" :key="n" class="sk sk-wait"><span class="skeleton" /><span><span class="skeleton" /><span class="skeleton" /></span></div>
           </template>
-          <p v-else-if="empty" class="note">{{ noneLabel }}</p>
+          <p v-else-if="empty" class="note">{{ failed ? t.__('Search didn’t work', 'membuild-community') : noneLabel }}</p>
           <section v-for="g in shown" :key="g.key">
             <h2>{{ heading(g) }}</h2>
             <SearchResult v-for="item in g.items" :key="item.kind + item.id" :item="item" :words="words" @open="opened" />

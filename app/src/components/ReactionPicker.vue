@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div ref="el" class="reaction-picker" :class="{ all, sheet }" :style="{ left: `${pos.left}px`, top: `${pos.top}px` }" role="dialog" :aria-label="t.__('React', 'membuild-community')" @click.stop>
       <template v-if="!all">
-        <button v-for="r in MESSAGE_REACTIONS" :key="r.type" type="button" class="quick" :class="{ on: current === r.type }" :aria-label="r.label" @click="emit('pick', r.type)">{{ r.emoji }}</button>
+        <button v-for="r in MESSAGE_REACTIONS" :key="r.type" type="button" class="quick" :class="{ on: current === r.type }" :aria-pressed="current === r.type" :aria-label="r.label" @click="emit('pick', r.type)">{{ r.emoji }}</button>
         <button type="button" class="plus" :aria-label="t.__('More emoji', 'membuild-community')" @click="more"><Icon name="plus" :size="18" /></button>
       </template>
       <template v-else>
@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
         <div ref="list" class="list" @scroll.passive="onListScroll">
           <template v-if="results">
             <div v-if="results.length" class="grid">
-              <button v-for="e in results" :key="e[0]" type="button" class="emoji" :class="{ on: current === e[0] }" :title="e[1]" :aria-label="e[1]" @click="choose(e[0])">{{ e[0] }}</button>
+              <button v-for="e in results" :key="e[0]" type="button" class="emoji" :class="{ on: current === e[0] }" :aria-pressed="mode === 'reaction' && current === e[0] ? true : undefined" :title="e[1]" :aria-label="e[1]" @click="choose(e[0])">{{ e[0] }}</button>
             </div>
             <p v-else class="none">{{ t.__('No emoji found', 'membuild-community') }}</p>
           </template>
@@ -195,7 +195,7 @@ onBeforeUnmount(() => {
             <template v-if="mode === 'reaction'">
             <p class="heading">{{ t.__('Your reactions', 'membuild-community') }}</p>
             <div class="row">
-              <button v-for="r in MESSAGE_REACTIONS" :key="r.type" type="button" class="quick" :class="{ on: current === r.type }" :aria-label="r.label" @click="emit('pick', r.type)">{{ r.emoji }}</button>
+              <button v-for="r in MESSAGE_REACTIONS" :key="r.type" type="button" class="quick" :class="{ on: current === r.type }" :aria-pressed="current === r.type" :aria-label="r.label" @click="emit('pick', r.type)">{{ r.emoji }}</button>
             </div>
             </template>
             <template v-if="mode === 'emoji' && recent.length">
@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
             <section v-for="(c, i) in sections" :key="c.label" :data-cat="CATEGORIES.indexOf(CATEGORIES.find((x) => x.label === c.label))">
               <p class="heading">{{ c.label }}</p>
               <div class="grid">
-                <button v-for="e in c.items" :key="e[0]" type="button" class="emoji" :class="{ on: current === e[0] }" :title="e[1]" :aria-label="e[1]" @click="choose(e[0])">{{ e[0] }}</button>
+                <button v-for="e in c.items" :key="e[0]" type="button" class="emoji" :class="{ on: current === e[0] }" :aria-pressed="mode === 'reaction' && current === e[0] ? true : undefined" :title="e[1]" :aria-label="e[1]" @click="choose(e[0])">{{ e[0] }}</button>
               </div>
             </section>
           </template>
