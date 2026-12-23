@@ -17,6 +17,14 @@ defined( 'ABSPATH' ) || exit;
 	<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 	<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
 	<title><?php echo esc_html( $config['siteName'] ); ?></title>
+	<?php
+	/*
+	 * The look, set before anything is drawn so the page never flashes the wrong one: the
+	 * member's own pick in this browser, else the community's default (Light unless the owner
+	 * picked Auto or Dark in Settings). The bar colour on phones follows it (app/src/lib/display.js).
+	 */
+	?>
+	<script>( function ( d ) { var v; try { v = localStorage.getItem( 'mbcom_display' ); } catch ( e ) {} if ( v !== 'light' && v !== 'dark' && v !== 'auto' ) v = d; if ( v !== 'light' && v !== 'dark' ) return; document.documentElement.dataset.theme = v; document.querySelectorAll( 'meta[name="theme-color"]' ).forEach( function ( m ) { m.content = v === 'dark' ? '#111214' : '#ffffff'; } ); } )( <?php echo wp_json_encode( in_array( $config['community']['display'] ?? '', array( 'light', 'dark', 'auto' ), true ) ? $config['community']['display'] : 'light' ); ?> );</script>
 	<link rel="manifest" href="<?php echo esc_url( $manifest ); ?>">
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="mobile-web-app-capable" content="yes">

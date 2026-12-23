@@ -9,7 +9,7 @@ import { cfg } from '../config.js'
 const KEY = 'mbcom_display'
 const CHOICES = ['light', 'dark', 'auto']
 
-const communityDefault = () => (CHOICES.includes(cfg.community?.display) ? cfg.community.display : 'auto')
+const communityDefault = () => (CHOICES.includes(cfg.community?.display) ? cfg.community.display : 'light')
 function stored() {
   try {
     const v = localStorage.getItem(KEY)
@@ -30,10 +30,16 @@ function remember(v) {
   document.cookie = `mbcom_display=${v}; path=/; max-age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
 }
 
+// The bar colour on phones follows the look: both device cases get the picked one, and Auto
+// gives each case its own back (the two tags are in templates/portal.php).
+const BAR = { light: '#ffffff', dark: '#111214' }
 function apply(v) {
   const root = document.documentElement
   if (v === 'auto') delete root.dataset.theme
   else root.dataset.theme = v
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    m.content = BAR[v] || (m.media.includes('dark') ? BAR.dark : BAR.light)
+  })
 }
 
 export function setDisplay(v) {

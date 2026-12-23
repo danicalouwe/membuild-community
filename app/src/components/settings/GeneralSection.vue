@@ -96,7 +96,7 @@ onBeforeUnmount(restoreDisplay)
     <!-- The look members start with; each member can still pick their own in the menu. -->
     <fieldset class="field">
       <legend class="label">{{ t.__('Light or dark, to start with?', 'membuild-community') }}</legend>
-      <LookBar :value="form.display || 'auto'" :label="t.__('Light or dark, to start with?', 'membuild-community')" @pick="pickLook" />
+      <LookBar :value="form.display || 'light'" :label="t.__('Light or dark, to start with?', 'membuild-community')" @pick="pickLook" />
       <small>{{ t.__('What members see until they pick their own in their menu.', 'membuild-community') }}</small>
     </fieldset>
 

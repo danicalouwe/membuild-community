@@ -2005,14 +2005,26 @@ list( $s, $set ) = mbcom_call( $admin, 'PUT', '/settings', array( 'display' => '
 mbcom_check( 'Settings keep the default look, the join button’s words and the login page’s lines', 200 === $s && 'dark' === $set['settings']['display'] && 'Become a member' === $set['settings']['signup_label'] && 'Learn and grow together.' === $set['settings']['login_headline'], (string) $s );
 mbcom_check( '…and members’ app starts in that look', 'dark' === \MemBuild\Community\Settings::public_config()['display'] );
 list( , $set ) = mbcom_call( $admin, 'PUT', '/settings', array( 'display' => 'purple' ) );
-mbcom_check( '…a look that isn’t one falls back to Match device', 'auto' === $set['settings']['display'] );
+mbcom_check( '…a look that isn’t one falls back to Light', 'light' === $set['settings']['display'] );
 list( $s ) = mbcom_call( $admin, 'PUT', '/settings', array( 'login_picture' => array( 'id' => 999999 ) ) );
 mbcom_check( '…a login picture must be the admin’s own upload', 400 === $s, (string) $s );
 list( , $gk ) = mbcom_call( $admin, 'POST', '/settings/gifs/check', array( 'key' => 'not a key!' ) );
 mbcom_check( 'a GIPHY key that can’t be one is “Not working” without asking GIPHY', false === $gk['working'] );
 list( $s ) = mbcom_call( $member, 'POST', '/settings/gifs/check', array( 'key' => str_repeat( 'a', 32 ) ) );
 mbcom_check( '…and only admins can check keys', 403 === $s || 401 === $s, (string) $s );
-mbcom_call( $admin, 'PUT', '/settings', array( 'display' => 'auto', 'signup_label' => '', 'login_headline' => '', 'login_text' => '' ) );
+mbcom_call( $admin, 'PUT', '/settings', array( 'display' => 'light', 'signup_label' => '', 'login_headline' => '', 'login_text' => '' ) );
+$lbd = get_option( \MemBuild\Community\Settings::OPTION );
+$lbd['display'] = 'auto';
+update_option( \MemBuild\Community\Settings::OPTION, $lbd );
+update_option( 'mbcom_db_version', 45 );
+\MemBuild\Community\Install::maybe_upgrade();
+mbcom_check( 'the upgrade to 46 turns a saved Match device into Light', 'light' === get_option( \MemBuild\Community\Settings::OPTION )['display'] );
+$lbd['display'] = 'dark';
+update_option( \MemBuild\Community\Settings::OPTION, $lbd );
+update_option( 'mbcom_db_version', 45 );
+\MemBuild\Community\Install::maybe_upgrade();
+mbcom_check( '…and keeps an owner’s Dark', 'dark' === get_option( \MemBuild\Community\Settings::OPTION )['display'] );
+mbcom_call( $admin, 'PUT', '/settings', array( 'display' => 'light' ) );
 
 mbcom_section( 'Emails and first run' );
 $fr_m = mbcom_user( 'mbct_fr_new' );
@@ -5198,7 +5210,7 @@ foreach ( array( 42, 43, 44 ) as $ct_from ) {
 	update_option( 'mbcom_db_version', $ct_from );
 	\MemBuild\Community\Install::maybe_upgrade();
 	$ct_have = array_filter( array( 'quizzes', 'quiz_questions', 'quiz_attempts', 'certificates' ), fn( $t ) => (bool) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $qz_tbl( $t ) ) ) );
-	mbcom_check( "the upgrade from {$ct_from} to 45 adds the quiz and certificate tables", 45 === (int) get_option( 'mbcom_db_version' ) && 4 === count( $ct_have ), wp_json_encode( array_values( $ct_have ) ) );
+	mbcom_check( "the upgrade from {$ct_from} adds the quiz and certificate tables", (int) MEMBUILD_COMMUNITY_DB_VERSION === (int) get_option( 'mbcom_db_version' ) && 4 === count( $ct_have ), wp_json_encode( array_values( $ct_have ) ) );
 }
 $ct_s( array( 'on' => false, 'which' => 'all', 'courses' => array(), 'signed_by' => '', 'role' => '' ) );
 wp_update_user( array( 'ID' => $qz_m, 'display_name' => 'Qz_member' ) );

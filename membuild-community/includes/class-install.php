@@ -33,6 +33,7 @@ class Install {
 		29 => 'move_access_buttons',
 		32 => 'backfill_place_zones',
 		38 => 'remove_departed_stats',
+		46 => 'light_by_default',
 	);
 
 	/** Hourly maintenance (the name is kept from 0.1 so existing schedules carry on). */
@@ -137,6 +138,20 @@ class Install {
 	}
 
 	/* ---------- Upgrade steps ---------- */
+
+	/**
+	 * 46: communities start in Light. Before, Auto (match the device) was the default and was
+	 * saved with any other setting, so a saved Auto almost always means "never picked". Members'
+	 * own picks are kept in their browsers and aren't touched.
+	 */
+	private static function light_by_default() {
+		$s = get_option( Settings::OPTION );
+		if ( is_array( $s ) && 'auto' === ( $s['display'] ?? '' ) ) {
+			$s['display'] = 'light';
+			update_option( Settings::OPTION, $s );
+			Settings::flush();
+		}
+	}
 
 	/** 15: uploads from earlier versions get the private marker (see Media::register_hooks). */
 	private static function mark_private_uploads() {

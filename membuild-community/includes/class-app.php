@@ -237,7 +237,7 @@ class App {
 				'scope'            => $base,
 				'display'          => 'standalone',
 				'orientation'      => 'portrait',
-				'background_color' => '#111214',
+				'background_color' => 'dark' === Settings::get( 'display' ) ? '#111214' : '#ffffff', // the splash before the page: the community's own look (Light unless the owner picked Dark)
 				'theme_color'      => $accent,
 				'icons'            => $icons,
 				'shortcuts'        => array(

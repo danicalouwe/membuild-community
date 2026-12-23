@@ -69,7 +69,7 @@ class Settings {
 			'login_live'  => true, // the next live call on Log in, member faces on Join, once they're real
 			'login_magic' => true, // "Email me a login link": log in with a one-time link, no password
 			'two_step_who' => 'anyone', // Security › Who has to use it? anyone | team (owners and moderators) | everyone; see Two_Step
-			'display'     => 'auto', // the look members start with: auto (match device) | light | dark; each can change it
+			'display'     => 'light', // the look members start with: light (the default) | auto (match device) | dark; each can change it
 			'min_age'     => 13,   // 0, 13, 16 or 18; asked at sign-up, never stored
 			'terms_url'   => '',
 			'support_email' => '', // where the Contact form's messages go, shown on Contact & help and the legal pages; empty: the admin email gets them, none is shown
@@ -443,7 +443,7 @@ class Settings {
 			$s['login_text'] = mb_substr( sanitize_text_field( (string) $in['login_text'] ), 0, 200 );
 		}
 		if ( array_key_exists( 'display', $in ) ) {
-			$s['display'] = in_array( $in['display'], array( 'auto', 'light', 'dark' ), true ) ? $in['display'] : 'auto';
+			$s['display'] = in_array( $in['display'], array( 'auto', 'light', 'dark' ), true ) ? $in['display'] : 'light';
 		}
 		if ( array_key_exists( 'support_email', $in ) ) {
 			$mail = sanitize_email( (string) $in['support_email'] );

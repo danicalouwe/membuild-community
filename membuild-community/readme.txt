@@ -4,7 +4,7 @@ Tags: community, social network, courses, membership, gamification
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.24.10
+Stable tag: 1.24.11
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -268,6 +268,10 @@ The community app is written in Vue and compiled into `assets/build/`. Its full,
 5. Community settings.
 
 == Changelog ==
+
+= 1.24.11 =
+* Changed: communities start in Light. Owners can still pick Auto (match each device) or Dark in Settings › Your community, and members can still pick their own look in their menu. A community left on Auto, the old default, moves to Light; if you picked Auto on purpose, pick it again.
+* Improved: the page opens in its look straight away, with no flash of dark on a dark-mode phone or computer, and the phone's top bar and the installed app's opening screen match it.
 
 = 1.24.10 =
 * New: Reply opens a box right under the comment, on Home and in an opened post, with the person's name already in it. Your words stay in the box until they are sent, and leaving a half-written reply asks first.
